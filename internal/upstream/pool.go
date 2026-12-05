@@ -1,0 +1,188 @@
+package upstream
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"net"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// Options controls upstream selection.
+type Options struct {
+	Strategy       string
+	MaxAttempts    int
+	AllowUnhealthy bool
+	DialTimeout    time.Duration
+}
+
+// Pool selects among a set of upstream endpoints.
+type Pool struct {
+	endpoints []*Endpoint
+	opts      Options
+	rr        atomic.Uint64
+}
+
+// NewPool creates a pool. The endpoints' health state is shared with the
+// caller and updated by health checks.
+func NewPool(endpoints []*Endpoint, opts Options) *Pool {
+	if opts.MaxAttempts < 1 {
+		opts.MaxAttempts = 1
+	}
+	return &Pool{endpoints: endpoints, opts: opts}
+}
+
+// Endpoints returns the configured endpoints.
+func (p *Pool) Endpoints() []*Endpoint { return p.endpoints }
+
+// HealthyCount returns the number of endpoints currently considered healthy.
+func (p *Pool) HealthyCount() int {
+	n := 0
+	for _, ep := range p.endpoints {
+		if ep.Healthy() {
+			n++
+		}
+	}
+	return n
+}
+
+// Snapshots returns the state of every endpoint.
+func (p *Pool) Snapshots() []Snapshot {
+	out := make([]Snapshot, 0, len(p.endpoints))
+	for _, ep := range p.endpoints {
+		out = append(out, ep.Snapshot())
+	}
+	return out
+}
+
+func (p *Pool) candidates(exclude map[*Endpoint]struct{}) []*Endpoint {
+	var healthy, all []*Endpoint
+	for _, ep := range p.endpoints {
+		if _, skip := exclude[ep]; skip {
+			continue
+		}
+		all = append(all, ep)
+		if ep.Healthy() {
+			healthy = append(healthy, ep)
+		}
+	}
+
+	list := healthy
+	if len(list) == 0 {
+		if !p.opts.AllowUnhealthy {
+			return nil
+		}
+		list = all
+	}
+	if len(list) == 0 {
+		return nil
+	}
+
+	// Lower priority values are preferred. Higher priorities only become
+	// candidates when no lower-priority endpoint is available, which gives
+	// active/standby failover in addition to load balancing.
+	minPriority := list[0].Priority
+	for _, ep := range list[1:] {
+		if ep.Priority < minPriority {
+			minPriority = ep.Priority
+		}
+	}
+	out := make([]*Endpoint, 0, len(list))
+	for _, ep := range list {
+		if ep.Priority == minPriority {
+			out = append(out, ep)
+		}
+	}
+	return out
+}
+
+const unknownLatency = 100 * time.Millisecond
+
+func (p *Pool) pick(exclude map[*Endpoint]struct{}) *Endpoint {
+	list := p.candidates(exclude)
+	if len(list) == 0 {
+		return nil
+	}
+
+	switch p.opts.Strategy {
+	case "round_robin":
+		n := p.rr.Add(1) - 1
+		return list[int(n%uint64(len(list)))]
+	case "least_latency":
+		best := list[0]
+		bestLat := latencyOr(best)
+		for _, ep := range list[1:] {
+			if l := latencyOr(ep); l < bestLat {
+				best, bestLat = ep, l
+			}
+		}
+		return best
+	default: // weighted_random
+		total := 0
+		for _, ep := range list {
+			total += ep.Weight
+		}
+		if total <= 0 {
+			return list[rand.IntN(len(list))]
+		}
+		n := rand.IntN(total)
+		for _, ep := range list {
+			n -= ep.Weight
+			if n < 0 {
+				return ep
+			}
+		}
+		return list[len(list)-1]
+	}
+}
+
+func latencyOr(ep *Endpoint) time.Duration {
+	if l := ep.Latency(); l > 0 {
+		return l
+	}
+	return unknownLatency
+}
+
+// RecordBytes attributes relayed bytes to the named upstream.
+func (p *Pool) RecordBytes(upstreamName string, up, down int64) {
+	for _, ep := range p.endpoints {
+		if ep.Name == upstreamName {
+			ep.RecordBytes(up, down)
+			return
+		}
+	}
+}
+
+// DialContext connects to host:port through the best available upstream,
+// retrying other endpoints on failure. It returns the chosen upstream name.
+func (p *Pool) DialContext(ctx context.Context, host string, port uint16) (net.Conn, string, error) {
+	if len(p.endpoints) == 0 {
+		return nil, "", errors.New("no upstream proxies configured")
+	}
+
+	tried := make(map[*Endpoint]struct{}, p.opts.MaxAttempts)
+	var errs []string
+	for range p.opts.MaxAttempts {
+		ep := p.pick(tried)
+		if ep == nil {
+			break
+		}
+		tried[ep] = struct{}{}
+
+		conn, err := ep.DialContext(ctx, host, port, p.opts.DialTimeout)
+		if err == nil {
+			ep.recordDial(true, nil)
+			return conn, ep.Name, nil
+		}
+		ep.recordDial(false, err)
+		errs = append(errs, fmt.Sprintf("%s: %v", ep.Name, err))
+	}
+
+	if len(errs) == 0 {
+		return nil, "", errors.New("no healthy upstream available")
+	}
+	return nil, "", fmt.Errorf("all upstream attempts failed: %s", strings.Join(errs, "; "))
+}

@@ -1,0 +1,197 @@
+// Package socks implements the transparent intercept listener.
+package socks
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"strconv"
+	"sync"
+	"time"
+
+	"socksgate/internal/sniff"
+)
+
+// Dialer opens a connection to a target through the upstream chain.
+type Dialer interface {
+	DialContext(ctx context.Context, host string, port uint16) (net.Conn, string, error)
+}
+
+// DestinationResolver maps an intercepted connection back to its original
+// destination.
+type DestinationResolver interface {
+	OriginalDestination(peer net.Addr) (net.TCPAddr, bool)
+}
+
+// ByteRecorder is optionally implemented by a Dialer to attribute relayed
+// bytes to the upstream that carried them.
+type ByteRecorder interface {
+	RecordBytes(upstream string, up, down int64)
+}
+
+// FlowAnnotator is optionally implemented by a DestinationResolver to record
+// which upstream and host name were used for a flow.
+type FlowAnnotator interface {
+	AnnotateFlow(peer net.Addr, upstream, domain string) error
+}
+
+// Config configures a Server.
+type Config struct {
+	Dialer      Dialer
+	Resolver    DestinationResolver
+	IdleTimeout time.Duration
+	// Sniff, when non-nil, recovers the host name (TLS SNI / HTTP Host) and
+	// passes it to the upstream SOCKS5 server.
+	Sniff   *sniff.Options
+	Logger  *slog.Logger
+	Metrics *Metrics
+}
+
+// Server accepts intercepted connections and proxies them upstream.
+type Server struct {
+	cfg Config
+
+	mu    sync.Mutex
+	conns map[net.Conn]struct{}
+	wg    sync.WaitGroup
+}
+
+// New creates a server. Metrics and logger default to fresh values.
+func New(cfg Config) *Server {
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	if cfg.Metrics == nil {
+		cfg.Metrics = NewMetrics()
+	}
+	return &Server{cfg: cfg, conns: make(map[net.Conn]struct{})}
+}
+
+// Serve accepts connections until ctx is cancelled or the listener fails.
+// Active connections are closed on shutdown and Serve waits for them.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			select {
+			case <-ctx.Done():
+				s.closeAll()
+				s.wg.Wait()
+				return nil
+			default:
+			}
+			if errors.Is(err, net.ErrClosed) {
+				s.closeAll()
+				s.wg.Wait()
+				return nil
+			}
+			return err
+		}
+
+		s.cfg.Metrics.Accepted.Add(1)
+		s.cfg.Metrics.Active.Add(1)
+		s.track(conn)
+		s.wg.Add(1)
+		go s.handle(ctx, conn)
+	}
+}
+
+func (s *Server) track(c net.Conn) {
+	s.mu.Lock()
+	s.conns[c] = struct{}{}
+	s.mu.Unlock()
+}
+
+func (s *Server) untrack(c net.Conn) {
+	s.mu.Lock()
+	delete(s.conns, c)
+	s.mu.Unlock()
+	s.cfg.Metrics.Active.Add(-1)
+}
+
+func (s *Server) closeAll() {
+	s.mu.Lock()
+	conns := make([]net.Conn, 0, len(s.conns))
+	for c := range s.conns {
+		conns = append(conns, c)
+	}
+	s.mu.Unlock()
+	for _, c := range conns {
+		c.Close()
+	}
+}
+
+func (s *Server) handle(ctx context.Context, client net.Conn) {
+	defer s.wg.Done()
+	defer s.untrack(client)
+	defer client.Close()
+
+	if s.cfg.Resolver == nil {
+		s.cfg.Logger.Error("intercept listener without a destination resolver")
+		return
+	}
+	dst, ok := s.cfg.Resolver.OriginalDestination(client.RemoteAddr())
+	if !ok {
+		s.cfg.Logger.Debug("no original destination for intercepted connection", "client", client.RemoteAddr())
+		return
+	}
+
+	host := dst.IP.String()
+	port := uint16(dst.Port)
+	var buffered []byte
+	var sniffedHost string
+	if s.cfg.Sniff != nil {
+		res := sniff.Read(client, *s.cfg.Sniff)
+		buffered = res.Buffered
+		sniffedHost = res.Host
+		if sniffedHost != "" {
+			host = sniffedHost
+		}
+	}
+	target := net.JoinHostPort(host, strconv.Itoa(int(port)))
+	s.cfg.Logger.Debug("intercepted connection",
+		"client", client.RemoteAddr(),
+		"destination", dst.String(),
+		"target", target)
+
+	upstreamConn, upstreamName, err := s.cfg.Dialer.DialContext(ctx, host, port)
+	if err != nil {
+		s.cfg.Metrics.UpstreamFailures.Add(1)
+		s.cfg.Logger.Warn("upstream dial failed", "target", target, "error", err)
+		return
+	}
+	defer upstreamConn.Close()
+
+	if annotator, ok := s.cfg.Resolver.(FlowAnnotator); ok {
+		if err := annotator.AnnotateFlow(client.RemoteAddr(), upstreamName, sniffedHost); err != nil {
+			s.cfg.Logger.Debug("record flow metadata failed", "error", err)
+		}
+	}
+
+	// Replay the bytes consumed while sniffing before relaying the rest.
+	if len(buffered) > 0 {
+		if _, err := upstreamConn.Write(buffered); err != nil {
+			s.cfg.Logger.Debug("replay sniffed bytes failed", "error", err)
+			return
+		}
+	}
+
+	start := time.Now()
+	up, down := relay(client, upstreamConn, s.cfg.IdleTimeout, s.cfg.Metrics)
+	if recorder, ok := s.cfg.Dialer.(ByteRecorder); ok {
+		recorder.RecordBytes(upstreamName, up, down)
+	}
+	s.cfg.Logger.Debug("connection closed",
+		"client", client.RemoteAddr(),
+		"target", target,
+		"upstream", upstreamName,
+		"bytes_up", up,
+		"bytes_down", down,
+		"duration", time.Since(start).Round(time.Millisecond))
+}

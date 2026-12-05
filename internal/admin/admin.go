@@ -1,0 +1,423 @@
+// Package admin serves the optional HTTP API, Prometheus metrics and web UI.
+package admin
+
+import (
+	"context"
+	"crypto/subtle"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"socksgate/internal/redirect"
+	"socksgate/internal/socks"
+	"socksgate/internal/upstream"
+)
+
+//go:embed ui/index.html
+var uiIndex []byte
+
+//go:embed ui/docs.html
+var docsHTML []byte
+
+//go:embed openapi.yaml
+var openAPISpec []byte
+
+// Runtime is implemented by the gateway.
+type Runtime interface {
+	Status() Status
+	Upstreams() []upstream.Snapshot
+	Flows(limit int, filter redirect.FlowFilter) ([]redirect.Flow, bool, error)
+	Ready() bool
+	ConfigDocument() (ConfigDocument, error)
+	ValidateConfig(yaml []byte) error
+	UpdateConfig(yaml []byte, persist bool) (UpdateResult, error)
+}
+
+// Status is the complete runtime state exposed by the API.
+type Status struct {
+	Version       string              `json:"version"`
+	UptimeSeconds float64             `json:"uptime_seconds"`
+	Interface     string              `json:"interface,omitempty"`
+	InterceptAddr string              `json:"intercept_addr,omitempty"`
+	Upstreams     []upstream.Snapshot `json:"upstreams"`
+	Socks         socks.Snapshot      `json:"socks"`
+	Process       ProcessStats        `json:"process"`
+	EBPF          *EBPFStats          `json:"ebpf,omitempty"`
+}
+
+// ProcessStats is the live CPU, memory and thread usage of socksgate.
+type ProcessStats struct {
+	CPUPercent       float64 `json:"cpu_percent"`
+	RSSBytes         uint64  `json:"rss_bytes"`
+	MemoryLimitBytes uint64  `json:"memory_limit_bytes"`
+	GoHeapBytes      uint64  `json:"go_heap_bytes"`
+	Threads          int     `json:"threads"`
+	Goroutines       int     `json:"goroutines"`
+	Load1            float64 `json:"load1"`
+	Load5            float64 `json:"load5"`
+	Load15           float64 `json:"load15"`
+}
+
+// EBPFStats mirrors the packet counters of the redirect programs.
+type EBPFStats struct {
+	IngressPackets    uint64 `json:"ingress_packets"`
+	RedirectedPackets uint64 `json:"redirected_packets"`
+	EgressPackets     uint64 `json:"egress_packets"`
+	NewFlows          uint64 `json:"new_flows"`
+}
+
+// ConfigDocument is the YAML configuration with secrets redacted.
+type ConfigDocument struct {
+	Path string `json:"path"`
+	YAML string `json:"yaml"`
+}
+
+// UpdateResult reports what happened after a configuration change.
+type UpdateResult struct {
+	Saved           bool     `json:"saved"`
+	Applied         []string `json:"applied"`
+	RestartRequired []string `json:"restart_required"`
+}
+
+// Deps are the admin server dependencies.
+type Deps struct {
+	Runtime Runtime
+	Token   string
+	GUI     bool
+}
+
+// Server is the admin HTTP server.
+type Server struct {
+	deps Deps
+	mux  *http.ServeMux
+}
+
+// New builds the admin handler.
+func New(deps Deps) *Server {
+	s := &Server{deps: deps, mux: http.NewServeMux()}
+
+	s.mux.HandleFunc("/healthz", s.handleHealthz)
+	s.mux.HandleFunc("/readyz", s.handleReadyz)
+	s.mux.HandleFunc("/api/v1/status", s.auth(s.handleStatus))
+	s.mux.HandleFunc("/api/v1/upstreams", s.auth(s.handleUpstreams))
+	s.mux.HandleFunc("/api/v1/flows", s.auth(s.handleFlows))
+	s.mux.HandleFunc("/api/v1/config", s.auth(s.handleConfig))
+	s.mux.HandleFunc("/api/v1/config/validate", s.auth(s.handleValidateConfig))
+	s.mux.HandleFunc("/api/openapi.yaml", s.handleOpenAPI)
+	s.mux.HandleFunc("/api/docs", s.handleDocs)
+	s.mux.HandleFunc("/metrics", s.auth(s.handleMetrics))
+	s.mux.HandleFunc("/", s.handleIndex)
+	return s
+}
+
+// Handler returns the HTTP handler.
+func (s *Server) Handler() http.Handler { return s.mux }
+
+// Serve runs the admin listener until ctx is cancelled.
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	srv := &http.Server{
+		Handler:           s.mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(shutdownCtx)
+	}()
+	err := srv.Serve(ln)
+	if err == http.ErrServerClosed {
+		return nil
+	}
+	return err
+}
+
+func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
+	if s.deps.Token == "" {
+		return h
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		const prefix = "Bearer "
+		header := r.Header.Get("Authorization")
+		ok := strings.HasPrefix(header, prefix) &&
+			subtle.ConstantTimeCompare([]byte(header[len(prefix):]), []byte(s.deps.Token)) == 1
+		if !ok {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="socksgate"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	fmt.Fprintln(w, "ok")
+}
+
+func (s *Server) handleReadyz(w http.ResponseWriter, _ *http.Request) {
+	if s.deps.Runtime != nil && !s.deps.Runtime.Ready() {
+		http.Error(w, "no healthy upstream", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	fmt.Fprintln(w, "ready")
+}
+
+func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, s.deps.Runtime.Status())
+}
+
+func (s *Server) handleUpstreams(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, s.deps.Runtime.Upstreams())
+}
+
+type flowsResponse struct {
+	Flows     []redirect.Flow `json:"flows"`
+	Truncated bool            `json:"truncated"`
+}
+
+func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
+	limit := 256
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 4096 {
+			limit = n
+		}
+	}
+	filter, err := parseFlowFilter(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	flows, truncated, err := s.deps.Runtime.Flows(limit, filter)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, flowsResponse{Flows: flows, Truncated: truncated})
+}
+
+func parseFlowFilter(r *http.Request) (redirect.FlowFilter, error) {
+	var f redirect.FlowFilter
+	q := r.URL.Query()
+
+	if v := q.Get("src"); v != "" {
+		ip, network, port, err := parseAddrFilter(v)
+		if err != nil {
+			return f, fmt.Errorf("src: %w", err)
+		}
+		f.Source, f.SourceNet, f.SourcePort = ip, network, port
+	}
+	if v := q.Get("dst"); v != "" {
+		ip, network, port, err := parseAddrFilter(v)
+		if err != nil {
+			return f, fmt.Errorf("dst: %w", err)
+		}
+		f.Dest, f.DestNet, f.DestPort = ip, network, port
+	}
+	f.Upstream = q.Get("upstream")
+	f.Domain = q.Get("domain")
+	return f, nil
+}
+
+// parseAddrFilter accepts "IP", "IP:port" or "CIDR".
+func parseAddrFilter(s string) (net.IP, *net.IPNet, uint16, error) {
+	if strings.Contains(s, "/") {
+		_, network, err := net.ParseCIDR(s)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		return nil, network, 0, nil
+	}
+	if host, portStr, err := net.SplitHostPort(s); err == nil {
+		ip := net.ParseIP(host)
+		if ip == nil {
+			return nil, nil, 0, fmt.Errorf("invalid IP %q", host)
+		}
+		port, err := strconv.ParseUint(portStr, 10, 16)
+		if err != nil {
+			return nil, nil, 0, fmt.Errorf("invalid port %q", portStr)
+		}
+		return ip, nil, uint16(port), nil
+	}
+	ip := net.ParseIP(s)
+	if ip == nil {
+		return nil, nil, 0, fmt.Errorf("expected IP, IP:port or CIDR")
+	}
+	return ip, nil, 0, nil
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		doc, err := s.deps.Runtime.ConfigDocument()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, doc)
+	case http.MethodPut:
+		var req struct {
+			YAML    string `json:"yaml"`
+			Persist bool   `json:"persist"`
+		}
+		if err := decodeJSON(w, r, &req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		res, err := s.deps.Runtime.UpdateConfig([]byte(req.YAML), req.Persist)
+		if err != nil {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, res)
+	default:
+		w.Header().Set("Allow", "GET, PUT")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) handleValidateConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		YAML string `json:"yaml"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.deps.Runtime.ValidateConfig([]byte(req.YAML)); err != nil {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"valid": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]any{"valid": true})
+}
+
+func (s *Server) handleOpenAPI(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(openAPISpec)
+}
+
+func (s *Server) handleDocs(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(docsHTML)
+}
+
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.deps.GUI {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprintln(w, "socksgate API: /api/v1/status, /api/openapi.yaml, /api/docs")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(uiIndex)
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	writeJSONStatus(w, http.StatusOK, v)
+}
+
+func writeJSONStatus(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.Encode(v)
+}
+
+func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	st := s.deps.Runtime.Status()
+	var b strings.Builder
+
+	fmt.Fprintf(&b, "# HELP socksgate_uptime_seconds Process uptime.\n# TYPE socksgate_uptime_seconds gauge\nsocksgate_uptime_seconds %.3f\n", st.UptimeSeconds)
+
+	b.WriteString("# HELP socksgate_process_cpu_percent Process CPU usage in percent of one core.\n# TYPE socksgate_process_cpu_percent gauge\n")
+	fmt.Fprintf(&b, "socksgate_process_cpu_percent %.2f\n", st.Process.CPUPercent)
+	b.WriteString("# HELP socksgate_process_resident_memory_bytes Resident set size.\n# TYPE socksgate_process_resident_memory_bytes gauge\n")
+	fmt.Fprintf(&b, "socksgate_process_resident_memory_bytes %d\n", st.Process.RSSBytes)
+	b.WriteString("# HELP socksgate_memory_limit_bytes Detected memory limit.\n# TYPE socksgate_memory_limit_bytes gauge\n")
+	fmt.Fprintf(&b, "socksgate_memory_limit_bytes %d\n", st.Process.MemoryLimitBytes)
+	b.WriteString("# HELP socksgate_go_heap_bytes Go heap objects.\n# TYPE socksgate_go_heap_bytes gauge\n")
+	fmt.Fprintf(&b, "socksgate_go_heap_bytes %d\n", st.Process.GoHeapBytes)
+	b.WriteString("# HELP socksgate_process_threads OS threads.\n# TYPE socksgate_process_threads gauge\n")
+	fmt.Fprintf(&b, "socksgate_process_threads %d\n", st.Process.Threads)
+	b.WriteString("# HELP socksgate_process_goroutines Live goroutines.\n# TYPE socksgate_process_goroutines gauge\n")
+	fmt.Fprintf(&b, "socksgate_process_goroutines %d\n", st.Process.Goroutines)
+	b.WriteString("# HELP socksgate_load_average Host load average.\n# TYPE socksgate_load_average gauge\n")
+	fmt.Fprintf(&b, "socksgate_load_average{window=\"1m\"} %.2f\n", st.Process.Load1)
+	fmt.Fprintf(&b, "socksgate_load_average{window=\"5m\"} %.2f\n", st.Process.Load5)
+	fmt.Fprintf(&b, "socksgate_load_average{window=\"15m\"} %.2f\n", st.Process.Load15)
+
+	b.WriteString("# HELP socksgate_upstream_healthy Whether an upstream is currently healthy.\n# TYPE socksgate_upstream_healthy gauge\n")
+	b.WriteString("# HELP socksgate_upstream_latency_seconds Smoothed probe latency.\n# TYPE socksgate_upstream_latency_seconds gauge\n")
+	b.WriteString("# HELP socksgate_upstream_checks_total Health probe results.\n# TYPE socksgate_upstream_checks_total counter\n")
+	b.WriteString("# HELP socksgate_upstream_dials_total Upstream data connection attempts.\n# TYPE socksgate_upstream_dials_total counter\n")
+	b.WriteString("# HELP socksgate_upstream_bytes_total Relayed bytes per upstream and direction.\n# TYPE socksgate_upstream_bytes_total counter\n")
+	for _, u := range st.Upstreams {
+		healthy := 0
+		if u.Healthy {
+			healthy = 1
+		}
+		fmt.Fprintf(&b, "socksgate_upstream_healthy{name=\"%s\",kind=\"%s\",server=\"%s\"} %d\n", escape(u.Name), escape(u.Kind), escape(u.Server), healthy)
+		fmt.Fprintf(&b, "socksgate_upstream_latency_seconds{name=\"%s\"} %.6f\n", escape(u.Name), u.LatencyMS/1000)
+		fmt.Fprintf(&b, "socksgate_upstream_checks_total{name=\"%s\",result=\"ok\"} %d\n", escape(u.Name), u.ChecksOK)
+		fmt.Fprintf(&b, "socksgate_upstream_checks_total{name=\"%s\",result=\"error\"} %d\n", escape(u.Name), u.ChecksFail)
+		fmt.Fprintf(&b, "socksgate_upstream_dials_total{name=\"%s\",result=\"ok\"} %d\n", escape(u.Name), u.Dials)
+		fmt.Fprintf(&b, "socksgate_upstream_dials_total{name=\"%s\",result=\"error\"} %d\n", escape(u.Name), u.DialFailure)
+		fmt.Fprintf(&b, "socksgate_upstream_bytes_total{name=\"%s\",direction=\"up\"} %d\n", escape(u.Name), u.BytesUp)
+		fmt.Fprintf(&b, "socksgate_upstream_bytes_total{name=\"%s\",direction=\"down\"} %d\n", escape(u.Name), u.BytesDown)
+	}
+
+	b.WriteString("# HELP socksgate_connections_total Accepted client connections.\n# TYPE socksgate_connections_total counter\n")
+	fmt.Fprintf(&b, "socksgate_connections_total %d\n", st.Socks.Accepted)
+	b.WriteString("# HELP socksgate_connections_active Currently open client connections.\n# TYPE socksgate_connections_active gauge\n")
+	fmt.Fprintf(&b, "socksgate_connections_active %d\n", st.Socks.Active)
+	b.WriteString("# HELP socksgate_upstream_failures_total Failed upstream dials.\n# TYPE socksgate_upstream_failures_total counter\n")
+	fmt.Fprintf(&b, "socksgate_upstream_failures_total %d\n", st.Socks.UpstreamFailures)
+	b.WriteString("# HELP socksgate_bytes_total Relayed bytes by direction.\n# TYPE socksgate_bytes_total counter\n")
+	fmt.Fprintf(&b, "socksgate_bytes_total{direction=\"client_to_upstream\"} %d\n", st.Socks.ClientToUpstreamByte)
+	fmt.Fprintf(&b, "socksgate_bytes_total{direction=\"upstream_to_client\"} %d\n", st.Socks.UpstreamToClientByte)
+
+	if e := st.EBPF; e != nil {
+		b.WriteString("# HELP socksgate_ebpf_packets_total Packets processed by the eBPF programs.\n# TYPE socksgate_ebpf_packets_total counter\n")
+		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"ingress\"} %d\n", e.IngressPackets)
+		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"redirected\"} %d\n", e.RedirectedPackets)
+		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"egress\"} %d\n", e.EgressPackets)
+		b.WriteString("# HELP socksgate_ebpf_new_flows_total Flows installed in the redirect table.\n# TYPE socksgate_ebpf_new_flows_total counter\n")
+		fmt.Fprintf(&b, "socksgate_ebpf_new_flows_total %d\n", e.NewFlows)
+	}
+
+	fmt.Fprint(w, b.String())
+}
+
+func escape(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	return strings.ReplaceAll(s, `"`, `\"`)
+}

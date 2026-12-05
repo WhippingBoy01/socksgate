@@ -1,0 +1,269 @@
+openapi: 3.0.3
+info:
+  title: socksgate API
+  version: 0.2.0
+  description: |
+    Control API for the socksgate transparent SOCKS5 gateway.
+
+    Authentication is only enforced when `admin.token` is configured; in that
+    case send `Authorization: Bearer <token>`.
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+paths:
+  /healthz:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        '200': {description: Process is alive}
+  /readyz:
+    get:
+      summary: Readiness
+      description: Fails with 503 when no upstream is currently healthy.
+      security: []
+      responses:
+        '200': {description: Ready}
+        '503': {description: No healthy upstream}
+  /api/v1/status:
+    get:
+      summary: Complete runtime status
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Status'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/upstreams:
+    get:
+      summary: Upstream health and counters
+      responses:
+        '200':
+          description: Upstreams
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Upstream'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/flows:
+    get:
+      summary: Active redirect flows
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum number of matching flows (1-4096, default 256)
+          schema: {type: integer, default: 256, minimum: 1, maximum: 4096}
+        - name: src
+          in: query
+          description: Client filter, IP, IP:port or CIDR
+          schema: {type: string}
+        - name: dst
+          in: query
+          description: Destination filter, IP, IP:port or CIDR
+          schema: {type: string}
+        - name: upstream
+          in: query
+          description: Upstream name substring
+          schema: {type: string}
+        - name: domain
+          in: query
+          description: Sniffed host name substring
+          schema: {type: string}
+      responses:
+        '200':
+          description: Flows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  flows: {type: array, items: {$ref: '#/components/schemas/Flow'}}
+                  truncated: {type: boolean}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/v1/config:
+    get:
+      summary: Current configuration as YAML (secrets redacted)
+      responses:
+        '200':
+          description: Configuration document
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigDocument'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      summary: Validate, optionally persist and hot-apply a configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConfigUpdate'}
+      responses:
+        '200':
+          description: Update result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UpdateResult'}
+        '400':
+          description: Invalid configuration
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorBody'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/config/validate:
+    post:
+      summary: Validate a configuration document without applying it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [yaml]
+              properties:
+                yaml: {type: string}
+      responses:
+        '200':
+          description: Valid
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: {type: boolean}
+        '400':
+          description: Invalid
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: {type: boolean}
+                  error: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      responses:
+        '200':
+          description: Metrics in the Prometheus text format
+          content:
+            text/plain:
+              schema: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    Unauthorized:
+      description: Missing or invalid bearer token
+    Error:
+      description: Server error
+      content:
+        text/plain:
+          schema: {type: string}
+  schemas:
+    ErrorBody:
+      type: object
+      properties:
+        error: {type: string}
+    Status:
+      type: object
+      properties:
+        version: {type: string}
+        uptime_seconds: {type: number}
+        interface: {type: string}
+        intercept_addr: {type: string}
+        upstreams:
+          type: array
+          items: {$ref: '#/components/schemas/Upstream'}
+        socks: {$ref: '#/components/schemas/SocksMetrics'}
+        process: {$ref: '#/components/schemas/ProcessStats'}
+        ebpf: {$ref: '#/components/schemas/EBPFStats'}
+    Upstream:
+      type: object
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [socks5, wireguard]}
+        hostname: {type: string}
+        server: {type: string}
+        addresses:
+          type: array
+          items: {type: string}
+        interface: {type: string}
+        weight: {type: integer}
+        priority: {type: integer}
+        healthy: {type: boolean}
+        checked: {type: boolean}
+        latency_ms: {type: number}
+        last_check: {type: string}
+        last_error: {type: string}
+        bytes_up: {type: integer}
+        bytes_down: {type: integer}
+        checks_ok: {type: integer}
+        checks_failed: {type: integer}
+        dials: {type: integer}
+        dial_failures: {type: integer}
+    SocksMetrics:
+      type: object
+      properties:
+        accepted: {type: integer}
+        active: {type: integer}
+        upstream_failures: {type: integer}
+        client_to_upstream_bytes: {type: integer}
+        upstream_to_client_bytes: {type: integer}
+    ProcessStats:
+      type: object
+      properties:
+        cpu_percent: {type: number, description: Percent of one core}
+        rss_bytes: {type: integer}
+        memory_limit_bytes: {type: integer}
+        go_heap_bytes: {type: integer}
+        threads: {type: integer, description: OS threads}
+        goroutines: {type: integer}
+        load1: {type: number}
+        load5: {type: number}
+        load15: {type: number}
+    EBPFStats:
+      type: object
+      properties:
+        ingress_packets: {type: integer}
+        redirected_packets: {type: integer}
+        egress_packets: {type: integer}
+        new_flows: {type: integer}
+    Flow:
+      type: object
+      properties:
+        client_ip: {type: string}
+        client_port: {type: integer}
+        destination_ip: {type: string}
+        destination_port: {type: integer}
+        upstream: {type: string, description: Chosen SOCKS5 proxy or WireGuard tunnel}
+        domain: {type: string, description: Sniffed TLS SNI / HTTP Host, when available}
+        age_seconds: {type: number}
+    ConfigDocument:
+      type: object
+      properties:
+        path: {type: string}
+        yaml: {type: string}
+    ConfigUpdate:
+      type: object
+      required: [yaml]
+      properties:
+        yaml: {type: string, description: Full YAML configuration}
+        persist: {type: boolean, default: false, description: Write the configuration back to disk}
+    UpdateResult:
+      type: object
+      properties:
+        saved: {type: boolean}
+        applied:
+          type: array
+          items: {type: string}
+        restart_required:
+          type: array
+          items: {type: string}

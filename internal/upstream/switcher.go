@@ -1,0 +1,44 @@
+package upstream
+
+import (
+	"context"
+	"errors"
+	"net"
+	"sync/atomic"
+)
+
+// Switcher is a Dialer whose backing Pool can be replaced at runtime (for
+// example when the upstream configuration is edited through the API).
+// In-flight connections keep using the pool they started with.
+type Switcher struct {
+	cur atomic.Pointer[Pool]
+}
+
+// NewSwitcher returns a Switcher using pool as its initial value.
+func NewSwitcher(pool *Pool) *Switcher {
+	s := &Switcher{}
+	s.cur.Store(pool)
+	return s
+}
+
+// Swap replaces the current pool.
+func (s *Switcher) Swap(pool *Pool) { s.cur.Store(pool) }
+
+// Pool returns the current pool.
+func (s *Switcher) Pool() *Pool { return s.cur.Load() }
+
+// RecordBytes attributes relayed bytes to an upstream in the current pool.
+func (s *Switcher) RecordBytes(upstreamName string, up, down int64) {
+	if pool := s.cur.Load(); pool != nil {
+		pool.RecordBytes(upstreamName, up, down)
+	}
+}
+
+// DialContext implements the dialer used by the proxy listener.
+func (s *Switcher) DialContext(ctx context.Context, host string, port uint16) (net.Conn, string, error) {
+	pool := s.cur.Load()
+	if pool == nil {
+		return nil, "", errors.New("no upstream pool configured")
+	}
+	return pool.DialContext(ctx, host, port)
+}

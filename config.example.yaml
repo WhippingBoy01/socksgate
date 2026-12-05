@@ -1,0 +1,71 @@
+# socksgate example configuration.
+#
+# Zero setup for interception: socksgate detects the Ethernet interface with
+# the default route, intercepts forwarded TCP traffic received there and
+# routes it through the upstream SOCKS5 providers (and/or WireGuard
+# interfaces). Clients do not need to speak SOCKS.
+
+log_level: info
+
+admin:
+  # Optional web UI and REST API. Empty listen disables it.
+  listen: "127.0.0.1:9090"
+  # Bearer token for /api and /metrics. Set it if the listener is exposed.
+  token: ""
+  gui: true
+
+sniff:
+  # Recover the host name from TLS SNI / HTTP Host and send it to the upstream
+  # SOCKS5 provider, which resolves it. The target is never resolved locally.
+  # Not needed for normal TLS relaying (the client's own SNI is passed through
+  # unchanged); enable it when the provider needs the domain for targeting or
+  # when you want provider-side DNS.
+  enabled: false
+  timeout: 100ms
+  max_bytes: 4096
+
+upstreams:
+  # SOCKS5 provider (IPRoyal, BrightData, ...).
+  - name: residential-eu
+    url: socks5://USER:PASSWORD@geo.iproyal.com:12321
+    weight: 3
+    priority: 0
+
+  - name: datacenter-1
+    url: socks5://USER:PASSWORD@proxy.example.net:1080
+    weight: 1
+    priority: 0
+
+  # WireGuard upstream (e.g. Mullvad). The interface and its routes must be
+  # managed outside socksgate: Mullvad's app, wg-quick, NetworkManager, ...
+  # socksgate only binds its outgoing sockets to the interface.
+  # Mullvad allows 5 devices per account: repeat this block for wg0..wg4.
+  - name: mullvad-se
+    type: wireguard
+    interface: wg0
+    weight: 1
+    priority: 1 # standby: only used when priority 0 upstreams are unavailable
+    health:
+      probe: connect
+      target: 1.1.1.1:443
+
+selection:
+  # weighted_random | round_robin | least_latency
+  strategy: weighted_random
+  # Retries across other upstreams when a dial fails:
+  max_attempts: 3
+  # Use unhealthy upstreams when every endpoint is down:
+  allow_unhealthy: false
+
+health:
+  interval: 15s
+  timeout: 5s
+  # tcp | socks5 | connect
+  probe: tcp
+  # target: 1.1.1.1:443     # used by the connect probe (default 1.1.1.1:443)
+  fail_threshold: 3
+  success_threshold: 2
+
+relay:
+  dial_timeout: 10s
+  idle_timeout: 0s

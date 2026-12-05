@@ -1,0 +1,399 @@
+# socksgate
+
+A fast transparent TCP gateway that steers intercepted traffic through
+upstream SOCKS5 proxies and/or WireGuard interfaces, with health checks,
+failover and load balancing.
+
+Interception is done entirely with eBPF at the TC layer (TCX): no `iptables`,
+no `nftables`, no policy routing and no `ip route` tricks. Clients do not need
+to speak SOCKS; they simply route their traffic through the box.
+
+```
+ client ──► eth0 ingress TCX ──► local intercept listener ──► upstream pool ──► SOCKS5 provider
+                  │                                              │              or WireGuard iface
+                  │ flow_map: original destination               │                      │
+                  ▼                                              ▼                      ▼
+            eth0 egress TCX ◄──────────── reply rewriting ◄── relay ◄────────────── target
+```
+
+## What it does
+
+- **eBPF redirect (no netfilter).** On ingress, forwarded TCP packets are
+  rewritten so they are delivered to a local listener. The original
+  destination is stored in an eBPF LRU map keyed by the client's source
+  address/port. On egress, replies from that listener are rewritten back to
+  the original destination. IPv4 and TCP checksums are fixed up
+  incrementally. The packet is never forwarded, so `ip_forward` is not
+  needed.
+- **Transparent listener.** Accepts the redirected connections, recovers the
+  original destination from the eBPF map and relays them through an upstream.
+- **Upstream pool.** Mixes SOCKS5 providers (IPRoyal, BrightData, ...) and
+  WireGuard interfaces (Mullvad, wg-quick, ...) with weights, priorities,
+  health checks, retries and three selection strategies.
+- **Optional host-name at the upstream.** With `sniff.enabled`, the SNI /
+  `Host` header is recovered from the first bytes and sent to the SOCKS5
+  provider, which does the DNS resolution. This is only needed when the
+  provider uses the domain for targeting or when you want provider-side DNS;
+  normal TLS relaying already carries the client's own SNI. The target name is
+  never resolved locally.
+- **No SOCKS service exposed.** There is no inbound SOCKS listener. The only
+  socket is the internal intercept listener, bound to a local address on an
+  automatically chosen port.
+
+## Zero-setup interception
+
+Nothing about the interception is configured. At startup socksgate:
+
+- picks the Ethernet interface carrying the IPv4 default route (falling back
+  to the first non-loopback interface with a hardware address and an IPv4
+  address),
+- uses that interface's first IPv4 address as the intercept address,
+- reserves a free local TCP port for the intercept listener,
+- sizes the eBPF flow table from available memory.
+
+The only required configuration is one or more upstreams.
+
+## Why there is no loop
+
+Loop avoidance is a core design property:
+
+1. **Ingress never touches local traffic.** Packets whose destination is any
+   local IPv4 address (all interface addresses, including the intercept
+   address) or the intercept port are passed through untouched. Traffic for
+   the host itself is therefore *not* intercepted; it keeps working (SSH,
+   management, the proxy's own upstream connections).
+2. **Egress only rewrites the intercept listener.** A reply is rewritten only
+   when its source is exactly the intercept listener's address and port. The
+   proxy's own outbound sockets use ephemeral ports, so they can never be
+   rewritten back into the tunnel.
+3. **Upstream host names resolve normally and are pinned.** At startup each
+   SOCKS5 upstream host name is resolved by the local resolver exactly once,
+   checked for self-reference and pinned to those addresses. If that bootstrap
+   lookup fails, socksgate refuses to start instead of resolving lazily later.
+   The upstream's own address is never looked up through the SOCKS chain again.
+4. **Target names are resolved upstream when sniffing is enabled.** With
+   `sniff.enabled`, SNI/`Host` is forwarded to the provider instead of being
+   resolved locally, so there is no local lookup that could point back into
+   the gateway.
+5. **Startup loop guard.** An upstream that points at socksgate's own
+   listener (for example `socks5://127.0.0.1:1080` while intercepting on the
+   same address/port) is rejected with an error.
+
+If an upstream name resolves to several addresses, all of them are pinned and
+checked. Dialing races the addresses with a 250 ms stagger (happy-eyeballs
+style), so a dead first address cannot consume the whole timeout; the first
+successful connection wins. At most 8 addresses are tried per dial.
+
+WireGuard traffic is UDP and is encapsulated to the peer; the TCP sockets
+inside the tunnel have the WireGuard interface address as their source, not
+the intercept address, so they are not redirected either.
+
+## Requirements
+
+- Linux kernel **6.6+** (TCX).
+- Root or `CAP_BPF` + `CAP_NET_ADMIN` for the eBPF redirect.
+- `CAP_NET_RAW` for WireGuard upstreams (`SO_BINDTODEVICE`).
+- Go 1.25+ to build.
+- Optional: clang or Zig to recompile the eBPF object (a prebuilt object is
+  included).
+
+## Build
+
+```sh
+make build            # or: go build -o bin/socksgate ./cmd/socksgate
+```
+
+`make` rebuilds the eBPF object when `tc_redirect.c` changes, using `clang`
+if available and `zig cc` otherwise. To use a Zig binary outside `PATH`:
+
+```sh
+make ZIG=/path/to/zig build
+```
+
+## Resource tuning
+
+At startup socksgate detects what the machine (or container) actually offers:
+
+- **CPUs**: `runtime.NumCPU()` (respects CPU affinity/cpuset) capped by the
+  cgroup v1/v2 CPU quota, rounded up for fractional quotas.
+- **Memory**: the smaller of `/proc/meminfo` `MemTotal` and the cgroup memory
+  limit (v1 or v2).
+
+It then sets `GOMAXPROCS` to the effective CPU count, `GOMEMLIMIT` to 75% of
+the effective memory limit (headroom for eBPF maps and the rest of the
+cgroup), and sizes the eBPF flow table from memory (~2% of RAM, clamped to
+4-64 MiB). Explicit `GOMAXPROCS` and `GOMEMLIMIT` environment variables are
+never overridden. The detected values are logged at startup, and live CPU, RSS, thread,
+goroutine and load figures are exposed in the web UI and the API.
+
+The proxy is goroutine-per-connection with no fixed worker pool, so
+`GOMAXPROCS` is the thread-count knob; the Go runtime creates extra OS threads
+for blocking syscalls as needed.
+
+## Configuration
+
+See [`config.example.yaml`](config.example.yaml). Minimal setup:
+
+```yaml
+upstreams:
+  - name: residential
+    url: socks5://USER:PASSWORD@geo.iproyal.com:12321
+    weight: 3
+    priority: 0
+  - name: mullvad
+    type: wireguard
+    interface: wg0
+    priority: 1
+    health:
+      probe: connect
+      target: 1.1.1.1:443
+```
+
+Validate without starting anything:
+
+```sh
+bin/socksgate -config config.yaml -check
+```
+
+### Upstream types
+
+| Type        | Fields                    | Transport                                      |
+|-------------|---------------------------|------------------------------------------------|
+| `socks5`    | `url` (socks5://[user:pass@]host:port) | SOCKS5 CONNECT, domain passed to the provider |
+| `wireguard` | `interface`               | `SO_BINDTODEVICE` on an existing WG interface   |
+
+WireGuard interfaces are managed outside socksgate (Mullvad app, `wg-quick`,
+NetworkManager, ...). socksgate deliberately does not create interfaces or
+modify routes; it only pins its outgoing sockets to the interface, so the
+existing tunnel routing is used.
+
+### Multiple WireGuard tunnels (e.g. Mullvad's 5 devices)
+
+Mullvad allows up to 5 devices per account. Each device is an independent
+WireGuard tunnel: give each one its own interface and list them as separate
+upstreams.
+
+```yaml
+upstreams:
+  - {name: mullvad-1, type: wireguard, interface: wg0, weight: 1, priority: 0}
+  - {name: mullvad-2, type: wireguard, interface: wg1, weight: 1, priority: 0}
+  - {name: mullvad-3, type: wireguard, interface: wg2, weight: 1, priority: 0}
+  - {name: mullvad-4, type: wireguard, interface: wg3, weight: 1, priority: 0}
+  - {name: mullvad-5, type: wireguard, interface: wg4, weight: 1, priority: 0}
+selection:
+  strategy: weighted_random
+health:
+  probe: connect
+  target: 1.1.1.1:443
+```
+
+The pool treats the tunnels like any other upstream: per-tunnel health
+checks, weighted load balancing, and `priority`-based failover. They can be
+mixed with SOCKS5 providers.
+
+**Routing prerequisite.** Each dial is bound to its interface with
+`SO_BINDTODEVICE`, so every interface needs a route to the destinations sent
+through it. Options:
+
+- one default route per interface in the main table with distinct metrics
+  (`default dev wg0 metric 100`, `default dev wg1 metric 101`, ...),
+- `wg-quick` with `Table = off` and a separate routing table per interface,
+- `wg-quick`'s fwmark rules (this requires the socket to carry the matching
+  mark; socksgate does not set `SO_MARK` today).
+
+WireGuard traffic is UDP to the peer endpoint, so it is never intercepted by
+the TCX programs. The TCP sockets inside the tunnel use the WireGuard
+interface address, not the intercept address, so there is no loop even with
+several tunnels.
+
+### Selection, failover and load balancing
+
+- `weight` (default 1) controls the share in `weighted_random`.
+- `priority` (default 0) is a failover tier: lower values are used first, and
+  higher tiers are only considered when all lower tiers are unhealthy.
+- `strategy`: `weighted_random`, `round_robin` or `least_latency`.
+- `max_attempts` retries a failed connection on other upstreams.
+- Health checks run per upstream with hysteresis (`fail_threshold` /
+  `success_threshold`), an EWMA latency and a short cooldown after a failed
+  data connection. Probes: `tcp` (connect to the SOCKS port), `socks5`
+  (handshake), `connect` (full CONNECT to `target`). For WireGuard, `tcp` and
+  `connect` dial the probe target through the tunnel.
+
+## Run
+
+```sh
+sudo bin/socksgate -config config.yaml
+```
+
+Then make clients use the box as their gateway (or route selected traffic to
+it). All forwarded TCP traffic arriving on the detected interface is sent to
+the upstreams.
+
+## Performance
+
+The data path is deliberately short:
+
+- The redirect is pure TC eBPF: two hash lookups and incremental checksum
+  updates per packet. Non-intercept egress packets and locally addressed
+  ingress packets exit before the TCP header is parsed.
+- The userspace relay uses `io.Copy` on TCP sockets, which uses `splice` on
+  Linux: zero-copy, zero allocations per connection in the default
+  configuration (`idle_timeout: 0`). Setting an idle timeout disables splice,
+  because reads must go through userspace to refresh the deadline.
+- `GOMAXPROCS`, `GOMEMLIMIT` and the flow-table size are derived from the
+  machine's CPUs and RAM (see Resource tuning). One goroutine per connection
+  scales across cores.
+
+Microbenchmarks on the development machine (12th Gen Intel i7-1255U):
+
+```
+BenchmarkRelay-12                 40980 ns/op   6396.83 MB/s   0 B/op   0 allocs/op
+BenchmarkParseTLSClientHello-12      70.99 ns/op                    2 allocs/op
+BenchmarkParseHTTPHost-12          229.4 ns/op                      3 allocs/op
+```
+
+End-to-end through the complete data path (client container -> socksgate on
+a Docker bridge -> local SOCKS5 upstream -> iperf3 server, TCP only):
+
+| Streams | Throughput | Gateway CPU |
+|---------|-----------|-------------|
+| 1       | 29.6 Gbit/s | 167% of one core |
+| 10      | 82.0 Gbit/s | 334% |
+| 100     | 56.5 Gbit/s | 379% (retransmits; client/loopback became the bottleneck) |
+
+These are host-local Docker bridge numbers on the development machine, not a
+WAN measurement; the 100-stream run shows the client side saturating, so 10
+streams is the meaningful peak. CPU is the gateway container's cgroup usage,
+which includes socksgate and the benchmark's local SOCKS5 server. eBPF
+counters confirmed that the traffic was actually redirected
+(`redirected_packets` in the hundreds of thousands, two new flows per iperf3
+run).
+
+Run the microbenchmarks yourself:
+
+```sh
+go test ./internal/socks -run '^$' -bench BenchmarkRelay -benchtime 5s
+go test ./internal/sniff -run '^$' -bench . -benchmem
+```
+
+A fair comparison against dae, honk or hev-socks5-tproxy needs the same
+topology (client netns -> gateway -> upstream SOCKS5 server -> target), the
+same MTU and upstream, and TCP-only traffic for a like-for-like number
+(dae/honk also do UDP, DNS, routing and much more control-plane work;
+hev-socks5-tproxy is a C data plane). Suggested harness:
+
+```sh
+# client netns -> veth -> socksgate gateway -> local SOCKS5 upstream -> iperf3
+iperf3 -c <target> -t 30            # single stream
+iperf3 -c <target> -t 30 -P 10      # parallel streams
+# repeat for each proxy, record Gbps and CPU% (pidstat/perf)
+```
+
+Without running that harness on your hardware, no parity claim is made; the
+relay measurement above shows the Go side is not the bottleneck on typical
+access links.
+
+## API and web UI (optional)
+
+Set `admin.listen` to enable the embedded web UI and REST API:
+
+```yaml
+admin:
+  listen: "127.0.0.1:9090"
+  token: ""   # bearer token for /api and /metrics; set it if exposed
+  gui: true
+```
+
+- Web UI: `http://127.0.0.1:9090/` – overview with live CPU, memory, OS
+  threads, goroutines and load, per-upstream latency/throughput graphs,
+  active flows (with the chosen upstream) and a config editor
+- OpenAPI 3 specification: `/api/openapi.yaml`
+- Swagger UI: `/api/docs` (the page loads Swagger UI assets from unpkg.com)
+- Prometheus metrics: `/metrics`
+
+The config editor shows the YAML with secrets redacted as
+`__SOCKSGATE_SECRET__`; submitting an unchanged placeholder restores the
+running secret. Saving writes the document back to the configured path with
+mode 0600. Changes to `upstreams`, `selection`, `health` and
+`relay.dial_timeout` are hot-applied by swapping the upstream pool; changes to
+`log_level`, `sniff`, `relay.idle_timeout` and `admin` need a restart.
+
+## Debugging
+
+Debugging is also available on stderr:
+
+- `log_level: debug` logs every intercepted connection with client, original
+  destination, sniffed target host name, chosen upstream, bytes in each
+  direction and duration.
+- `SIGUSR1` dumps the eBPF counters (ingress packets, redirected packets,
+  egress packets, new flows) and up to 256 active redirect flows
+  (`client -> original destination`, chosen upstream, age). Individual flows
+  are logged at debug level.
+
+```sh
+kill -USR1 $(pidof socksgate)
+```
+
+Startup logs show the detected interface/address, the reserved intercept
+port, pinned upstream addresses, resource limits and the flow table size.
+
+## Testing
+
+```sh
+make test          # unit tests (no privileges needed)
+make test-ebpf     # BPF_PROG_TEST_RUN data-path test, needs root
+```
+
+The eBPF test loads the programs with the kernel verifier, feeds a SYN through
+the ingress program and a reply through the egress program, and verifies the
+rewritten addresses/ports **and** the IPv4/TCP checksums. Without root it is
+skipped. It can also be run in a privileged container:
+
+```sh
+CGO_ENABLED=0 go test -c -o /tmp/redirect.test ./internal/redirect
+docker run --rm --privileged --network none -v /tmp/redirect.test:/test \
+  debian:trixie-slim /test -test.run TestTCDataPath -test.v
+```
+
+## Limitations
+
+- **IPv4 TCP only.** UDP (QUIC, plain DNS, SOCKS5 UDP ASSOCIATE) is not
+  intercepted. IPv6 is not intercepted.
+- Traffic addressed to the host itself is deliberately not intercepted (see
+  loop avoidance), so the box cannot proxy connections to its own services.
+- IP fragments after the first fragment are not rewritten; they are passed
+  through. Normal TCP traffic avoids fragmentation via MSS.
+- One intercept interface per process.
+- TLS is not terminated; only the ClientHello SNI is parsed. Protocols without
+  a recoverable name fall back to the destination IP.
+- The intercept listener has no authentication of its own; keep it reachable
+  only from the gateway network.
+- Strict reverse-path filtering (`rp_filter`) can drop rewritten packets in
+  asymmetric setups; tune it if needed.
+- Upstream SOCKS5 providers must support domain-name CONNECT for the
+  SNI/Host feature; otherwise disable `sniff` and use the IP.
+- WireGuard upstreams are interfaces, not name-resolving proxies: target host
+  names are resolved by the host resolver, which normally uses the DNS server
+  pushed through the tunnel.
+
+## Security notes
+
+- The proxy needs elevated privileges for eBPF and, for WireGuard upstreams,
+  `CAP_NET_RAW`.
+- Upstream credentials are read from the config file; protect it.
+- Intercepted traffic is not decrypted, but it is relayed through the
+  configured upstream providers: treat them as trusted for the traffic you
+  route.
+
+## Contributing
+
+Issues and pull requests are welcome. Run `make test` (and `make test-ebpf` as
+root, or the container command above) before submitting.
+
+## License
+
+MIT – see [LICENSE](LICENSE).
+
+The eBPF object declares `"GPL"` in its license section so it can use GPL-only
+kernel helpers. That is metadata for the kernel loader and does not change the
+project's MIT license.

@@ -1,0 +1,272 @@
+//go:build linux
+
+package redirect
+
+import (
+	"bytes"
+	"encoding/binary"
+	"net"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/rlimit"
+)
+
+// TestTCDataPath runs the compiled TC programs with BPF_PROG_TEST_RUN and
+// verifies the address/port rewriting and checksum fixups. It needs root (or
+// CAP_BPF+CAP_NET_ADMIN); without privileges it is skipped.
+func TestTCDataPath(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+	_ = rlimit.RemoveMemlock()
+
+	spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(objectELF))
+	if err != nil {
+		t.Fatal(err)
+	}
+	coll, err := ebpf.NewCollection(spec)
+	if err != nil {
+		if strings.Contains(err.Error(), "operation not permitted") {
+			t.Skipf("eBPF not permitted here: %v", err)
+		}
+		t.Fatal(err)
+	}
+	defer coll.Close()
+
+	const (
+		interceptPort = 15001
+		clientPort    = 54321
+		targetPort    = 443
+	)
+	interceptIP := net.ParseIP("192.0.2.10").To4()
+	clientIP := net.ParseIP("203.0.113.7").To4()
+	targetIP := net.ParseIP("93.184.216.34").To4()
+
+	if err := configureMaps(coll, Config{
+		Interface:     "lo",
+		InterceptIP:   interceptIP,
+		InterceptPort: interceptPort,
+		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
+	}, interceptIP); err != nil {
+		t.Fatal(err)
+	}
+
+	ingress := coll.Programs[progIngress]
+	if ingress == nil {
+		t.Fatal("missing ingress program")
+	}
+	syn := buildTCPPacket(clientIP, clientPort, targetIP, targetPort, tcpFlagSYN)
+	ret, out, err := ingress.Test(syn)
+	if err != nil {
+		t.Fatalf("run ingress: %v", err)
+	}
+	if ret != 0 {
+		t.Fatalf("ingress returned %d, want TC_ACT_OK", ret)
+	}
+
+	got := parseIPv4TCP(t, out)
+	if !got.dstIP.Equal(interceptIP) || got.dstPort != interceptPort {
+		t.Errorf("ingress rewrote to %s:%d, want %s:%d", got.dstIP, got.dstPort, interceptIP, interceptPort)
+	}
+	if !got.srcIP.Equal(clientIP) || got.srcPort != clientPort {
+		t.Errorf("ingress changed source to %s:%d", got.srcIP, got.srcPort)
+	}
+	verifyChecksums(t, out)
+
+	// The proxy must be able to recover the original destination from the
+	// flow map using the peer address.
+	flow := coll.Maps[mapFlow]
+	var key [8]byte
+	copy(key[0:4], clientIP)
+	binary.BigEndian.PutUint16(key[4:6], clientPort)
+	var value [flowValueSize]byte
+	if err := flow.Lookup(key[:], value[:]); err != nil {
+		t.Fatalf("flow lookup: %v", err)
+	}
+	if gotDst := net.IPv4(value[0], value[1], value[2], value[3]); !gotDst.Equal(targetIP) {
+		t.Errorf("flow destination = %s, want %s", gotDst, targetIP)
+	}
+	if gotPort := binary.BigEndian.Uint16(value[4:6]); gotPort != targetPort {
+		t.Errorf("flow port = %d, want %d", gotPort, targetPort)
+	}
+
+	// The debug flow dump must expose the same entry to SIGUSR1.
+	r := &Redirector{flow: flow}
+	flows, truncated, err := r.Flows(10, FlowFilter{})
+	if err != nil {
+		t.Fatalf("flow dump: %v", err)
+	}
+	if truncated {
+		t.Error("flow dump unexpectedly truncated")
+	}
+	if len(flows) != 1 {
+		t.Fatalf("flow dump returned %d entries, want 1", len(flows))
+	}
+	if !flows[0].ClientIP.Equal(clientIP) || flows[0].ClientPort != clientPort ||
+		!flows[0].DestinationIP.Equal(targetIP) || flows[0].DestinationPort != targetPort {
+		t.Errorf("flow dump entry = %+v", flows[0])
+	}
+
+	// Userspace records the chosen upstream in the same flow entry.
+	peer := &net.TCPAddr{IP: clientIP, Port: clientPort}
+	if err := r.AnnotateFlow(peer, "upstream-a", "example.com"); err != nil {
+		t.Fatalf("annotate flow: %v", err)
+	}
+	flows, _, err = r.Flows(10, FlowFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(flows) != 1 || flows[0].Upstream != "upstream-a" || flows[0].Domain != "example.com" {
+		t.Fatalf("flow metadata = %+v, want upstream-a/example.com", flows)
+	}
+
+	// Filters: upstream substring, source and destination CIDR/port.
+	if got, _, err := r.Flows(10, FlowFilter{Upstream: "upstream"}); err != nil || len(got) != 1 {
+		t.Fatalf("upstream filter: %v %v", got, err)
+	}
+	if got, _, err := r.Flows(10, FlowFilter{Upstream: "other"}); err != nil || len(got) != 0 {
+		t.Fatalf("upstream filter should not match: %v %v", got, err)
+	}
+	if got, _, err := r.Flows(10, FlowFilter{Domain: "EXAMPLE"}); err != nil || len(got) != 1 {
+		t.Fatalf("domain filter: %v %v", got, err)
+	}
+	if got, _, err := r.Flows(10, FlowFilter{Source: clientIP, SourcePort: clientPort}); err != nil || len(got) != 1 {
+		t.Fatalf("source filter: %v %v", got, err)
+	}
+	_, dstNet, _ := net.ParseCIDR("93.184.216.0/24")
+	if got, _, err := r.Flows(10, FlowFilter{DestNet: dstNet, DestPort: targetPort}); err != nil || len(got) != 1 {
+		t.Fatalf("destination filter: %v %v", got, err)
+	}
+	if got, _, err := r.Flows(10, FlowFilter{Dest: net.ParseIP("10.0.0.1")}); err != nil || len(got) != 0 {
+		t.Fatalf("destination filter should not match: %v %v", got, err)
+	}
+
+	egress := coll.Programs[progEgress]
+	if egress == nil {
+		t.Fatal("missing egress program")
+	}
+	reply := buildTCPPacket(interceptIP, interceptPort, clientIP, clientPort, tcpFlagACK)
+	ret, out, err = egress.Test(reply)
+	if err != nil {
+		t.Fatalf("run egress: %v", err)
+	}
+	if ret != 0 {
+		t.Fatalf("egress returned %d, want TC_ACT_OK", ret)
+	}
+	got = parseIPv4TCP(t, out)
+	if !got.srcIP.Equal(targetIP) || got.srcPort != targetPort {
+		t.Errorf("egress rewrote source to %s:%d, want %s:%d", got.srcIP, got.srcPort, targetIP, targetPort)
+	}
+	if !got.dstIP.Equal(clientIP) || got.dstPort != clientPort {
+		t.Errorf("egress changed destination to %s:%d", got.dstIP, got.dstPort)
+	}
+	verifyChecksums(t, out)
+
+	// A packet from another local socket must not be rewritten.
+	other := buildTCPPacket(interceptIP, 9999, clientIP, clientPort, tcpFlagACK)
+	_, out, err = egress.Test(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out, other) {
+		t.Error("egress modified a packet that did not originate from the intercept listener")
+	}
+}
+
+const (
+	tcpFlagACK = 0x10
+	tcpFlagSYN = 0x02
+)
+
+type parsedPacket struct {
+	srcIP, dstIP     net.IP
+	srcPort, dstPort uint16
+}
+
+func parseIPv4TCP(t *testing.T, pkt []byte) parsedPacket {
+	t.Helper()
+	if len(pkt) < 14+20+20 {
+		t.Fatalf("short packet: %d bytes", len(pkt))
+	}
+	ip := pkt[14:]
+	tcp := ip[20:]
+	return parsedPacket{
+		srcIP:   net.IP(ip[12:16]),
+		dstIP:   net.IP(ip[16:20]),
+		srcPort: binary.BigEndian.Uint16(tcp[0:2]),
+		dstPort: binary.BigEndian.Uint16(tcp[2:4]),
+	}
+}
+
+func buildTCPPacket(srcIP net.IP, srcPort uint16, dstIP net.IP, dstPort uint16, flags uint8) []byte {
+	const ipLen, tcpLen = 20, 20
+	pkt := make([]byte, 14+ipLen+tcpLen)
+
+	// Ethernet
+	binary.BigEndian.PutUint16(pkt[12:14], 0x0800)
+
+	ip := pkt[14 : 14+ipLen]
+	ip[0] = 0x45
+	binary.BigEndian.PutUint16(ip[2:4], ipLen+tcpLen)
+	binary.BigEndian.PutUint16(ip[4:6], 0x1234)
+	ip[8] = 64
+	ip[9] = 6 // TCP
+	copy(ip[12:16], srcIP.To4())
+	copy(ip[16:20], dstIP.To4())
+	binary.BigEndian.PutUint16(ip[10:12], checksum(ip))
+
+	tcp := pkt[14+ipLen:]
+	binary.BigEndian.PutUint16(tcp[0:2], srcPort)
+	binary.BigEndian.PutUint16(tcp[2:4], dstPort)
+	binary.BigEndian.PutUint32(tcp[4:8], 1)
+	tcp[12] = 5 << 4
+	tcp[13] = flags
+	binary.BigEndian.PutUint16(tcp[14:16], 65535)
+	binary.BigEndian.PutUint16(tcp[16:18], tcpChecksum(ip, tcp))
+	return pkt
+}
+
+// verifyChecksums checks the IPv4 and TCP checksums of a packet in place.
+func verifyChecksums(t *testing.T, pkt []byte) {
+	t.Helper()
+	ip := pkt[14:34]
+	tcp := pkt[34:]
+	ipCopy := append([]byte(nil), ip...)
+	ipCopy[10], ipCopy[11] = 0, 0
+	if got, want := binary.BigEndian.Uint16(ip[10:12]), checksum(ipCopy); got != want {
+		t.Errorf("IPv4 checksum = 0x%04x, want 0x%04x", got, want)
+	}
+	if got, want := binary.BigEndian.Uint16(tcp[16:18]), tcpChecksum(ip, tcp); got != want {
+		t.Errorf("TCP checksum = 0x%04x, want 0x%04x", got, want)
+	}
+}
+
+func tcpChecksum(ip, tcp []byte) uint16 {
+	pseudo := make([]byte, 12)
+	copy(pseudo[0:4], ip[12:16])
+	copy(pseudo[4:8], ip[16:20])
+	pseudo[9] = 6
+	binary.BigEndian.PutUint16(pseudo[10:12], uint16(len(tcp)))
+	segment := make([]byte, 0, len(pseudo)+len(tcp))
+	segment = append(segment, pseudo...)
+	segment = append(segment, tcp...)
+	segment[12+16], segment[12+17] = 0, 0 // zero the checksum field
+	return checksum(segment)
+}
+
+func checksum(b []byte) uint16 {
+	var sum uint32
+	for i := 0; i+1 < len(b); i += 2 {
+		sum += uint32(b[i])<<8 | uint32(b[i+1])
+	}
+	if len(b)%2 == 1 {
+		sum += uint32(b[len(b)-1]) << 8
+	}
+	for sum > 0xffff {
+		sum = (sum >> 16) + (sum & 0xffff)
+	}
+	return ^uint16(sum)
+}

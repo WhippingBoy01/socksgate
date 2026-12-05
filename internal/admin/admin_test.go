@@ -1,0 +1,219 @@
+package admin
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"socksgate/internal/redirect"
+	"socksgate/internal/socks"
+	"socksgate/internal/upstream"
+)
+
+type fakeRuntime struct {
+	status      Status
+	flows       []redirect.Flow
+	ready       bool
+	doc         ConfigDocument
+	update      UpdateResult
+	updateErr   error
+	validateErr error
+	gotYAML     []byte
+	gotPersist  bool
+}
+
+func (f *fakeRuntime) Status() Status                 { return f.status }
+func (f *fakeRuntime) Upstreams() []upstream.Snapshot { return f.status.Upstreams }
+func (f *fakeRuntime) Flows(int, redirect.FlowFilter) ([]redirect.Flow, bool, error) {
+	return f.flows, false, nil
+}
+func (f *fakeRuntime) Ready() bool { return f.ready }
+func (f *fakeRuntime) ConfigDocument() (ConfigDocument, error) {
+	return f.doc, nil
+}
+func (f *fakeRuntime) ValidateConfig(yaml []byte) error {
+	if f.validateErr != nil {
+		return f.validateErr
+	}
+	return nil
+}
+func (f *fakeRuntime) UpdateConfig(yaml []byte, persist bool) (UpdateResult, error) {
+	f.gotYAML = yaml
+	f.gotPersist = persist
+	return f.update, f.updateErr
+}
+
+func newFake() *fakeRuntime {
+	return &fakeRuntime{
+		ready: true,
+		status: Status{
+			Version:       "test",
+			UptimeSeconds: 12.5,
+			Interface:     "eth0",
+			InterceptAddr: "192.0.2.1:1234",
+			Upstreams: []upstream.Snapshot{
+				{Name: "u1", Kind: "socks5", Server: "proxy:1080", Healthy: true, LatencyMS: 12.5, BytesUp: 1234, BytesDown: 5678},
+			},
+			Socks: socks.Snapshot{Accepted: 3, Active: 1},
+			EBPF:  &EBPFStats{IngressPackets: 10, RedirectedPackets: 5, EgressPackets: 4, NewFlows: 1},
+		},
+		flows: []redirect.Flow{{
+			ClientIP:        []byte{192, 0, 2, 9},
+			ClientPort:      5555,
+			DestinationIP:   []byte{93, 184, 216, 34},
+			DestinationPort: 443,
+			AgeSeconds:      3,
+		}},
+		doc:    ConfigDocument{Path: "/etc/socksgate.yaml", YAML: "upstreams: []\n"},
+		update: UpdateResult{Saved: true, Applied: []string{"upstreams"}},
+	}
+}
+
+func do(t *testing.T, h http.Handler, method, path, body, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	var r *http.Request
+	if body != "" {
+		r = httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+	} else {
+		r = httptest.NewRequest(method, path, nil)
+	}
+	if token != "" {
+		r.Header.Set("Authorization", "Bearer "+token)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestAuth(t *testing.T) {
+	rt := newFake()
+	h := New(Deps{Runtime: rt, Token: "secret", GUI: true}).Handler()
+
+	if w := do(t, h, "GET", "/api/v1/status", "", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("without token: code = %d, want 401", w.Code)
+	}
+	if w := do(t, h, "GET", "/api/v1/status", "", "wrong"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong token: code = %d, want 401", w.Code)
+	}
+	if w := do(t, h, "GET", "/api/v1/status", "", "secret"); w.Code != http.StatusOK {
+		t.Fatalf("with token: code = %d, want 200", w.Code)
+	}
+	if w := do(t, h, "GET", "/healthz", "", ""); w.Code != http.StatusOK {
+		t.Fatalf("healthz: code = %d", w.Code)
+	}
+}
+
+func TestNoTokenMeansOpen(t *testing.T) {
+	h := New(Deps{Runtime: newFake()}).Handler()
+	if w := do(t, h, "GET", "/api/v1/status", "", ""); w.Code != http.StatusOK {
+		t.Fatalf("code = %d, want 200", w.Code)
+	}
+}
+
+func TestReadyz(t *testing.T) {
+	rt := newFake()
+	h := New(Deps{Runtime: rt}).Handler()
+	if w := do(t, h, "GET", "/readyz", "", ""); w.Code != http.StatusOK {
+		t.Fatalf("ready: code = %d", w.Code)
+	}
+	rt.ready = false
+	if w := do(t, h, "GET", "/readyz", "", ""); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("not ready: code = %d, want 503", w.Code)
+	}
+}
+
+func TestStatusAndFlows(t *testing.T) {
+	h := New(Deps{Runtime: newFake()}).Handler()
+
+	w := do(t, h, "GET", "/api/v1/status", "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status code = %d", w.Code)
+	}
+	var st Status
+	if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Version != "test" || len(st.Upstreams) != 1 || st.EBPF == nil {
+		t.Fatalf("unexpected status: %+v", st)
+	}
+
+	w = do(t, h, "GET", "/api/v1/flows?limit=5", "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("flows code = %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "93.184.216.34") {
+		t.Fatalf("flows body = %s", w.Body.String())
+	}
+}
+
+func TestConfigEndpoints(t *testing.T) {
+	rt := newFake()
+	h := New(Deps{Runtime: rt}).Handler()
+
+	w := do(t, h, "GET", "/api/v1/config", "", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "/etc/socksgate.yaml") {
+		t.Fatalf("get config: %d %s", w.Code, w.Body.String())
+	}
+
+	body := `{"yaml":"upstreams:\n  - name: a\n    url: socks5://h:1\n","persist":true}`
+	w = do(t, h, "PUT", "/api/v1/config", body, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("put config: %d %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(string(rt.gotYAML), "name: a") || !rt.gotPersist {
+		t.Fatalf("update not forwarded: yaml=%q persist=%v", rt.gotYAML, rt.gotPersist)
+	}
+
+	w = do(t, h, "POST", "/api/v1/config/validate", `{"yaml":"ok: true"}`, "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"valid": true`) {
+		t.Fatalf("validate ok: %d %s", w.Code, w.Body.String())
+	}
+
+	rt.validateErr = fmt.Errorf("bad configuration")
+	w = do(t, h, "POST", "/api/v1/config/validate", `{"yaml":"bad"}`, "")
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "bad configuration") {
+		t.Fatalf("validate bad: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestMetrics(t *testing.T) {
+	h := New(Deps{Runtime: newFake()}).Handler()
+	w := do(t, h, "GET", "/metrics", "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d", w.Code)
+	}
+	for _, want := range []string{
+		"socksgate_upstream_healthy",
+		"socksgate_connections_total 3",
+		"socksgate_ebpf_packets_total",
+		"socksgate_process_threads",
+		"socksgate_load_average",
+		"socksgate_upstream_bytes_total{name=\"u1\",direction=\"up\"} 1234",
+	} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("metrics missing %q", want)
+		}
+	}
+}
+
+func TestGUIAndDocs(t *testing.T) {
+	h := New(Deps{Runtime: newFake(), GUI: true}).Handler()
+	if w := do(t, h, "GET", "/", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<title>socksgate</title>") {
+		t.Fatalf("gui: %d", w.Code)
+	}
+	if w := do(t, h, "GET", "/api/docs", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "SwaggerUIBundle") {
+		t.Fatalf("docs: %d", w.Code)
+	}
+	if w := do(t, h, "GET", "/api/openapi.yaml", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "openapi: 3.0.3") {
+		t.Fatalf("openapi: %d", w.Code)
+	}
+
+	h = New(Deps{Runtime: newFake(), GUI: false}).Handler()
+	if w := do(t, h, "GET", "/", "", ""); strings.Contains(w.Body.String(), "<title>socksgate</title>") {
+		t.Fatal("GUI should be disabled")
+	}
+}

@@ -1,0 +1,314 @@
+// Package config defines socksgate's YAML configuration and its defaults.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Duration is a time.Duration that unmarshals from strings like "15s".
+type Duration time.Duration
+
+// Std returns the value as a time.Duration.
+func (d Duration) Std() time.Duration { return time.Duration(d) }
+
+// UnmarshalYAML implements yaml.Unmarshaler.
+func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode {
+		return fmt.Errorf("duration must be a scalar, got %s", node.Tag)
+	}
+	if node.Value == "" {
+		*d = 0
+		return nil
+	}
+	v, err := time.ParseDuration(node.Value)
+	if err != nil {
+		return fmt.Errorf("invalid duration %q: %w", node.Value, err)
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// MarshalYAML implements yaml.Marshaler.
+func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(), nil }
+
+// Config is the top level configuration document.
+type Config struct {
+	LogLevel  string           `yaml:"log_level"`
+	Admin     AdminConfig      `yaml:"admin"`
+	Sniff     SniffConfig      `yaml:"sniff"`
+	Upstreams []UpstreamConfig `yaml:"upstreams"`
+	Selection SelectionConfig  `yaml:"selection"`
+	Health    HealthConfig     `yaml:"health"`
+	Relay     RelayConfig      `yaml:"relay"`
+}
+
+// AdminConfig controls the optional HTTP API and web UI.
+type AdminConfig struct {
+	// Listen is the HTTP address, e.g. "127.0.0.1:9090". Empty disables it.
+	Listen string `yaml:"listen"`
+	// Token is an optional bearer token required for /api and /metrics.
+	Token string `yaml:"token"`
+	// GUI controls whether the web UI is served at /. It defaults to true.
+	GUI *bool `yaml:"gui"`
+}
+
+// GUIEnabled reports whether the web UI should be served.
+func (a AdminConfig) GUIEnabled() bool { return a.GUI == nil || *a.GUI }
+
+// SniffConfig controls host-name recovery (TLS SNI / HTTP Host) for
+// transparently intercepted flows. The recovered name is sent to the upstream
+// SOCKS5 provider, which resolves it.
+type SniffConfig struct {
+	Enabled  bool     `yaml:"enabled"`
+	Timeout  Duration `yaml:"timeout"`
+	MaxBytes int      `yaml:"max_bytes"`
+}
+
+// UpstreamConfig describes one upstream transport: a SOCKS5 proxy or a
+// WireGuard interface.
+type UpstreamConfig struct {
+	Name string `yaml:"name"`
+	// Type is "socks5" (default) or "wireguard".
+	Type string `yaml:"type"`
+	// URL is the SOCKS5 URL for type socks5, e.g.
+	// socks5://user:pass@proxy.example.com:1080
+	URL string `yaml:"url"`
+	// Interface is the WireGuard interface for type wireguard, e.g. wg0.
+	Interface string `yaml:"interface"`
+	// Weight is the relative share when load balancing (default 1).
+	Weight int `yaml:"weight"`
+	// Priority groups upstreams: lower values are used first, higher values
+	// act as failover/fallback (default 0).
+	Priority int           `yaml:"priority"`
+	Health   *HealthConfig `yaml:"health"`
+}
+
+// HealthConfig controls upstream health checking. Zero values inherit from
+// the global health section (or built-in defaults).
+type HealthConfig struct {
+	Enabled          *bool    `yaml:"enabled"`
+	Interval         Duration `yaml:"interval"`
+	Timeout          Duration `yaml:"timeout"`
+	Probe            string   `yaml:"probe"` // tcp, socks5, connect
+	Target           string   `yaml:"target"`
+	FailThreshold    int      `yaml:"fail_threshold"`
+	SuccessThreshold int      `yaml:"success_threshold"`
+}
+
+// SelectionConfig controls how an upstream is chosen.
+type SelectionConfig struct {
+	Strategy       string `yaml:"strategy"` // weighted_random, round_robin, least_latency
+	MaxAttempts    int    `yaml:"max_attempts"`
+	AllowUnhealthy bool   `yaml:"allow_unhealthy"`
+}
+
+// RelayConfig controls connection handling.
+type RelayConfig struct {
+	DialTimeout Duration `yaml:"dial_timeout"`
+	IdleTimeout Duration `yaml:"idle_timeout"`
+}
+
+// Default returns a configuration with all defaults applied.
+func Default() Config {
+	return Config{
+		LogLevel: "info",
+		Sniff: SniffConfig{
+			Enabled:  false,
+			Timeout:  Duration(100 * time.Millisecond),
+			MaxBytes: 4096,
+		},
+		Selection: SelectionConfig{
+			Strategy:    "weighted_random",
+			MaxAttempts: 3,
+		},
+		Health: HealthConfig{
+			Interval:         Duration(15 * time.Second),
+			Timeout:          Duration(5 * time.Second),
+			Probe:            "tcp",
+			FailThreshold:    3,
+			SuccessThreshold: 2,
+		},
+		Relay: RelayConfig{
+			DialTimeout: Duration(10 * time.Second),
+		},
+	}
+}
+
+// Load parses YAML into a defaulted Config and validates it.
+func Load(data []byte) (*Config, error) {
+	cfg := Default()
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+// Validate checks the configuration for obvious mistakes.
+func (c *Config) Validate() error {
+	switch c.LogLevel {
+	case "", "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("log_level %q is not one of debug/info/warn/error", c.LogLevel)
+	}
+
+	if c.Admin.Listen != "" {
+		if _, _, err := net.SplitHostPort(c.Admin.Listen); err != nil {
+			return fmt.Errorf("admin.listen: invalid address %q: %w", c.Admin.Listen, err)
+		}
+	}
+
+	if len(c.Upstreams) == 0 {
+		return fmt.Errorf("at least one upstream is required")
+	}
+	seen := map[string]bool{}
+	for i, u := range c.Upstreams {
+		if u.Name == "" {
+			return fmt.Errorf("upstreams[%d]: name is required", i)
+		}
+		if seen[u.Name] {
+			return fmt.Errorf("upstreams[%d]: duplicate name %q", i, u.Name)
+		}
+		seen[u.Name] = true
+		if u.Weight < 0 {
+			return fmt.Errorf("upstream %q: weight must not be negative", u.Name)
+		}
+		if u.Priority < 0 {
+			return fmt.Errorf("upstream %q: priority must not be negative", u.Name)
+		}
+
+		kind := u.Type
+		if kind == "" {
+			kind = "socks5"
+		}
+		switch kind {
+		case "socks5":
+			parsed, err := url.Parse(u.URL)
+			if err != nil {
+				return fmt.Errorf("upstream %q: invalid url: %w", u.Name, err)
+			}
+			switch parsed.Scheme {
+			case "socks5", "socks5h":
+			default:
+				return fmt.Errorf("upstream %q: scheme must be socks5 or socks5h, got %q", u.Name, parsed.Scheme)
+			}
+			if parsed.Hostname() == "" || parsed.Port() == "" {
+				return fmt.Errorf("upstream %q: url must contain host and port", u.Name)
+			}
+			if u.Interface != "" {
+				return fmt.Errorf("upstream %q: interface is only valid for type wireguard", u.Name)
+			}
+		case "wireguard":
+			if u.Interface == "" {
+				return fmt.Errorf("upstream %q: interface is required for type wireguard", u.Name)
+			}
+			if u.URL != "" {
+				return fmt.Errorf("upstream %q: url is not valid for type wireguard", u.Name)
+			}
+			if h := c.HealthFor(u); h.Probe == "socks5" {
+				return fmt.Errorf("upstream %q: the socks5 health probe is not valid for wireguard", u.Name)
+			}
+		default:
+			return fmt.Errorf("upstream %q: type must be socks5 or wireguard, got %q", u.Name, kind)
+		}
+
+		if err := c.HealthFor(u).Validate(u.Name); err != nil {
+			return err
+		}
+	}
+
+	switch c.Selection.Strategy {
+	case "weighted_random", "round_robin", "least_latency":
+	default:
+		return fmt.Errorf("selection.strategy %q is not one of weighted_random/round_robin/least_latency", c.Selection.Strategy)
+	}
+	if c.Selection.MaxAttempts < 1 {
+		return fmt.Errorf("selection.max_attempts must be at least 1")
+	}
+	if c.Relay.DialTimeout.Std() <= 0 {
+		return fmt.Errorf("relay.dial_timeout must be positive")
+	}
+	if c.Sniff.Enabled {
+		if c.Sniff.Timeout.Std() <= 0 {
+			return fmt.Errorf("sniff.timeout must be positive")
+		}
+		if c.Sniff.MaxBytes < 64 || c.Sniff.MaxBytes > 65535 {
+			return fmt.Errorf("sniff.max_bytes must be between 64 and 65535")
+		}
+	}
+
+	return c.Health.Validate("global health")
+}
+
+// HealthFor merges an upstream's health overrides with the global defaults.
+func (c *Config) HealthFor(u UpstreamConfig) HealthConfig {
+	if u.Health == nil {
+		return c.Health
+	}
+	return mergeHealth(c.Health, *u.Health)
+}
+
+func mergeHealth(base, override HealthConfig) HealthConfig {
+	out := base
+	if override.Enabled != nil {
+		out.Enabled = override.Enabled
+	}
+	if override.Interval != 0 {
+		out.Interval = override.Interval
+	}
+	if override.Timeout != 0 {
+		out.Timeout = override.Timeout
+	}
+	if override.Probe != "" {
+		out.Probe = override.Probe
+	}
+	if override.Target != "" {
+		out.Target = override.Target
+	}
+	if override.FailThreshold != 0 {
+		out.FailThreshold = override.FailThreshold
+	}
+	if override.SuccessThreshold != 0 {
+		out.SuccessThreshold = override.SuccessThreshold
+	}
+	return out
+}
+
+// Validate checks a resolved health configuration.
+func (h HealthConfig) Validate(owner string) error {
+	switch h.Probe {
+	case "tcp", "socks5", "connect":
+	default:
+		return fmt.Errorf("%s: health.probe %q is not one of tcp/socks5/connect", owner, h.Probe)
+	}
+	if h.Interval.Std() <= 0 {
+		return fmt.Errorf("%s: health.interval must be positive", owner)
+	}
+	if h.Timeout.Std() <= 0 {
+		return fmt.Errorf("%s: health.timeout must be positive", owner)
+	}
+	if h.FailThreshold < 1 {
+		return fmt.Errorf("%s: health.fail_threshold must be at least 1", owner)
+	}
+	if h.SuccessThreshold < 1 {
+		return fmt.Errorf("%s: health.success_threshold must be at least 1", owner)
+	}
+	if h.Probe == "connect" && h.Target != "" {
+		if _, _, err := net.SplitHostPort(h.Target); err != nil {
+			return fmt.Errorf("%s: health.target %q must be host:port", owner, h.Target)
+		}
+	}
+	return nil
+}

@@ -1,0 +1,13 @@
+# build output
+/bin/
+/dist/
+*.test
+*.out
+
+# editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# NOTE: internal/redirect/bpf/tc_redirect.o is intentionally tracked.
+# It is embedded with go:embed so `go build` works without a BPF toolchain.

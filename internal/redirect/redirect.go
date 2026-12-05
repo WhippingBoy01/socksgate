@@ -1,0 +1,434 @@
+// Package redirect loads and manages the eBPF programs that deliver
+// intercepted TCP traffic to the local SOCKS gateway.
+//
+// The data plane is intentionally small: TCX-attached classifier programs
+// rewrite the destination of intercepted flows on ingress and restore the
+// original source on egress. No netfilter, policy routing, iptables or
+// nftables is used.
+package redirect
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/link"
+	"github.com/cilium/ebpf/rlimit"
+	"golang.org/x/sys/unix"
+)
+
+//go:embed bpf/tc_redirect.o
+var objectELF []byte
+
+const (
+	mapFlow    = "flow_map"
+	mapConfig  = "cfg_map"
+	mapLocalIP = "local_ip_map"
+	mapStats   = "stats_map"
+
+	progIngress = "tc_ingress"
+	progEgress  = "tc_egress"
+
+	// configValueSize matches struct redirect_config in tc_redirect.c.
+	configValueSize = 8
+
+	// flowKeySize/flowValueSize match struct flow_key/flow_value.
+	flowKeySize   = 8
+	flowValueSize = 112
+	// upstreamOffset/upstreamLen locate the upstream name in flow_value.
+	upstreamOffset = 16
+	upstreamLen    = 32
+	// domainOffset/domainLen locate the sniffed host name in flow_value.
+	domainOffset = 48
+	domainLen    = 64
+
+	statIngress    = 0
+	statRedirected = 1
+	statEgress     = 2
+	statNewFlows   = 3
+	statMax        = 4
+)
+
+// Config describes where intercepted traffic should be delivered.
+type Config struct {
+	// Interface is the network interface whose ingress/egress traffic is
+	// intercepted. Required.
+	Interface string
+	// InterceptIP is a local IPv4 address. Redirected packets are rewritten
+	// to this address and the intercept listener binds to it.
+	InterceptIP net.IP
+	// InterceptPort is the TCP port of the intercept listener.
+	InterceptPort uint16
+	// MaxFlows overrides the flow table size (default 262144).
+	MaxFlows uint32
+	// LocalIPs are all IPv4 addresses configured on this host. Traffic to
+	// them is never intercepted. InterceptIP is added automatically.
+	LocalIPs []net.IP
+}
+
+// Stats are cumulative packet counters from the eBPF programs.
+type Stats struct {
+	IngressPackets    uint64
+	RedirectedPackets uint64
+	EgressPackets     uint64
+	NewFlows          uint64
+}
+
+// Redirector owns the loaded eBPF collection and its TCX links.
+type Redirector struct {
+	coll    *ebpf.Collection
+	ingress link.Link
+	egress  link.Link
+	flow    *ebpf.Map
+	stats   *ebpf.Map
+}
+
+// Attach loads the eBPF object, populates its configuration maps and attaches
+// ingress and egress programs to the configured interface.
+//
+// It requires CAP_BPF and CAP_NET_ADMIN (or root) and a kernel with TCX
+// support (>= 6.6).
+func Attach(cfg Config) (*Redirector, error) {
+	ip4 := cfg.InterceptIP.To4()
+	if ip4 == nil {
+		return nil, fmt.Errorf("intercept IP %q is not an IPv4 address", cfg.InterceptIP)
+	}
+	if cfg.InterceptPort == 0 {
+		return nil, errors.New("intercept port must not be zero")
+	}
+
+	iface, err := net.InterfaceByName(cfg.Interface)
+	if err != nil {
+		return nil, fmt.Errorf("interface %q: %w", cfg.Interface, err)
+	}
+
+	// Kernels before 5.11 account eBPF maps to RLIMIT_MEMLOCK. Raise the limit
+	// when we are allowed to; newer kernels don't need it.
+	memlockErr := rlimit.RemoveMemlock()
+
+	spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(objectELF))
+	if err != nil {
+		return nil, fmt.Errorf("parse eBPF object: %w", err)
+	}
+	if cfg.MaxFlows > 0 {
+		if m := spec.Maps[mapFlow]; m != nil {
+			m.MaxEntries = cfg.MaxFlows
+		}
+	}
+
+	coll, err := ebpf.NewCollection(spec)
+	if err != nil {
+		var lim unix.Rlimit
+		_ = unix.Getrlimit(unix.RLIMIT_MEMLOCK, &lim)
+		return nil, fmt.Errorf("load eBPF collection: %w (euid=%d, memlock=%d/%d, raise-memlock=%v; run as root or grant CAP_BPF+CAP_NET_ADMIN)", err, os.Geteuid(), lim.Cur, lim.Max, memlockErr)
+	}
+	closeColl := true
+	defer func() {
+		if closeColl {
+			coll.Close()
+		}
+	}()
+
+	if err := configureMaps(coll, cfg, ip4); err != nil {
+		return nil, err
+	}
+
+	ingressProg := coll.Programs[progIngress]
+	egressProg := coll.Programs[progEgress]
+	if ingressProg == nil || egressProg == nil {
+		return nil, errors.New("eBPF object is missing tc_ingress/tc_egress")
+	}
+
+	// Attach egress first: if a packet were redirected before the egress
+	// program is in place, its reply could escape unrewritten.
+	egress, err := link.AttachTCX(link.TCXOptions{
+		Interface: iface.Index,
+		Program:   egressProg,
+		Attach:    ebpf.AttachTCXEgress,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("attach egress TCX program to %s: %w", cfg.Interface, err)
+	}
+
+	ingress, err := link.AttachTCX(link.TCXOptions{
+		Interface: iface.Index,
+		Program:   ingressProg,
+		Attach:    ebpf.AttachTCXIngress,
+	})
+	if err != nil {
+		egress.Close()
+		return nil, fmt.Errorf("attach ingress TCX program to %s: %w", cfg.Interface, err)
+	}
+
+	closeColl = false
+	return &Redirector{
+		coll:    coll,
+		ingress: ingress,
+		egress:  egress,
+		flow:    coll.Maps[mapFlow],
+		stats:   coll.Maps[mapStats],
+	}, nil
+}
+
+func configureMaps(coll *ebpf.Collection, cfg Config, ip4 net.IP) error {
+	cfgMap := coll.Maps[mapConfig]
+	if cfgMap == nil {
+		return errors.New("eBPF object is missing cfg_map")
+	}
+
+	var value [configValueSize]byte
+	copy(value[0:4], ip4)
+	binary.BigEndian.PutUint16(value[4:6], cfg.InterceptPort)
+	if err := cfgMap.Put(uint32(0), value[:]); err != nil {
+		return fmt.Errorf("configure cfg_map: %w", err)
+	}
+
+	localMap := coll.Maps[mapLocalIP]
+	if localMap == nil {
+		return errors.New("eBPF object is missing local_ip_map")
+	}
+	seen := make(map[string]bool)
+	addLocal := func(ip net.IP) error {
+		v4 := ip.To4()
+		if v4 == nil || seen[v4.String()] {
+			return nil
+		}
+		seen[v4.String()] = true
+		return localMap.Put([]byte(v4), []byte{1})
+	}
+	for _, ip := range cfg.LocalIPs {
+		if err := addLocal(ip); err != nil {
+			return fmt.Errorf("populate local_ip_map: %w", err)
+		}
+	}
+	if err := addLocal(ip4); err != nil {
+		return fmt.Errorf("populate local_ip_map: %w", err)
+	}
+
+	return nil
+}
+
+// OriginalDestination returns the destination that the client originally
+// connected to. peer must be the remote address of a connection accepted by
+// the intercept listener.
+func (r *Redirector) OriginalDestination(peer net.Addr) (net.TCPAddr, bool) {
+	tcp, ok := peer.(*net.TCPAddr)
+	if !ok {
+		return net.TCPAddr{}, false
+	}
+	ip4 := tcp.IP.To4()
+	if ip4 == nil {
+		return net.TCPAddr{}, false
+	}
+
+	var key [8]byte
+	copy(key[0:4], ip4)
+	binary.BigEndian.PutUint16(key[4:6], uint16(tcp.Port))
+
+	var value [flowValueSize]byte
+	if err := r.flow.Lookup(key[:], value[:]); err != nil {
+		return net.TCPAddr{}, false
+	}
+
+	dst := net.TCPAddr{
+		IP:   net.IPv4(value[0], value[1], value[2], value[3]),
+		Port: int(binary.BigEndian.Uint16(value[4:6])),
+	}
+	return dst, true
+}
+
+// AnnotateFlow records which upstream (SOCKS5 proxy or WireGuard tunnel) was
+// chosen for an intercepted flow and, when sniffing produced one, the host
+// name the client asked for. It returns an error if the flow disappeared.
+func (r *Redirector) AnnotateFlow(peer net.Addr, upstreamName, domain string) error {
+	tcp, ok := peer.(*net.TCPAddr)
+	if !ok {
+		return fmt.Errorf("unsupported peer address %T", peer)
+	}
+	ip4 := tcp.IP.To4()
+	if ip4 == nil {
+		return fmt.Errorf("peer %s is not IPv4", peer)
+	}
+
+	var key [flowKeySize]byte
+	copy(key[0:4], ip4)
+	binary.BigEndian.PutUint16(key[4:6], uint16(tcp.Port))
+
+	value := make([]byte, flowValueSize)
+	if err := r.flow.Lookup(key[:], value); err != nil {
+		return err
+	}
+	clear(value[upstreamOffset : upstreamOffset+upstreamLen])
+	copy(value[upstreamOffset:upstreamOffset+upstreamLen], upstreamName)
+	clear(value[domainOffset : domainOffset+domainLen])
+	copy(value[domainOffset:domainOffset+domainLen], domain)
+	return r.flow.Update(key[:], value, ebpf.UpdateExist)
+}
+
+// Flow is one entry of the redirect flow table: a client connection and the
+// destination it originally asked for.
+type Flow struct {
+	ClientIP        net.IP  `json:"client_ip"`
+	ClientPort      uint16  `json:"client_port"`
+	DestinationIP   net.IP  `json:"destination_ip"`
+	DestinationPort uint16  `json:"destination_port"`
+	Upstream        string  `json:"upstream,omitempty"`
+	Domain          string  `json:"domain,omitempty"`
+	AgeSeconds      float64 `json:"age_seconds"`
+}
+
+// FlowFilter restricts a flow dump. Zero fields match everything. Source and
+// destination accept either an exact IP, a CIDR (via the *Net fields) or an
+// IP plus port.
+type FlowFilter struct {
+	Source     net.IP
+	SourceNet  *net.IPNet
+	SourcePort uint16
+	Dest       net.IP
+	DestNet    *net.IPNet
+	DestPort   uint16
+	Upstream   string
+	Domain     string
+}
+
+func matchAddr(ip net.IP, network *net.IPNet, port uint16, gotIP net.IP, gotPort uint16) bool {
+	if port != 0 && gotPort != port {
+		return false
+	}
+	switch {
+	case network != nil:
+		return network.Contains(gotIP)
+	case ip != nil:
+		return ip.Equal(gotIP)
+	default:
+		return true
+	}
+}
+
+func (f FlowFilter) matches(fl Flow) bool {
+	if !matchAddr(f.Source, f.SourceNet, f.SourcePort, fl.ClientIP, fl.ClientPort) {
+		return false
+	}
+	if !matchAddr(f.Dest, f.DestNet, f.DestPort, fl.DestinationIP, fl.DestinationPort) {
+		return false
+	}
+	if f.Upstream != "" && !strings.Contains(strings.ToLower(fl.Upstream), strings.ToLower(f.Upstream)) {
+		return false
+	}
+	if f.Domain != "" && !strings.Contains(strings.ToLower(fl.Domain), strings.ToLower(f.Domain)) {
+		return false
+	}
+	return true
+}
+
+// Flows returns up to limit entries from the redirect flow table matching
+// filter. truncated reports that more matching entries exist.
+func (r *Redirector) Flows(limit int, filter FlowFilter) (flows []Flow, truncated bool, err error) {
+	if limit <= 0 {
+		limit = 256
+	}
+	if r.flow == nil {
+		return []Flow{}, false, errors.New("flow map unavailable")
+	}
+
+	now := monotonicNow()
+	it := r.flow.Iterate()
+	key := make([]byte, flowKeySize)
+	value := make([]byte, flowValueSize)
+	flows = make([]Flow, 0, limit)
+	for it.Next(key, value) {
+		f := Flow{
+			ClientIP:        net.IPv4(key[0], key[1], key[2], key[3]),
+			ClientPort:      binary.BigEndian.Uint16(key[4:6]),
+			DestinationIP:   net.IPv4(value[0], value[1], value[2], value[3]),
+			DestinationPort: binary.BigEndian.Uint16(value[4:6]),
+		}
+		if ts := binary.NativeEndian.Uint64(value[8:16]); now > ts {
+			f.AgeSeconds = float64(now-ts) / 1e9
+		}
+		f.Upstream = strings.TrimRight(string(value[upstreamOffset:upstreamOffset+upstreamLen]), "\x00")
+		f.Domain = strings.TrimRight(string(value[domainOffset:domainOffset+domainLen]), "\x00")
+		if !filter.matches(f) {
+			continue
+		}
+		if len(flows) >= limit {
+			truncated = true
+			break
+		}
+		flows = append(flows, f)
+	}
+	if err := it.Err(); err != nil {
+		return nil, false, err
+	}
+	slices.SortFunc(flows, func(a, b Flow) int {
+		if c := bytes.Compare(a.ClientIP, b.ClientIP); c != 0 {
+			return c
+		}
+		return int(a.ClientPort) - int(b.ClientPort)
+	})
+	return flows, truncated, nil
+}
+
+func monotonicNow() uint64 {
+	var ts unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
+		return 0
+	}
+	return uint64(ts.Sec)*1_000_000_000 + uint64(ts.Nsec)
+}
+
+// Stats reads the per-CPU counters and returns their sum.
+func (r *Redirector) Stats() (Stats, error) {
+	if r.stats == nil {
+		return Stats{}, errors.New("stats map unavailable")
+	}
+	read := func(idx uint32) (uint64, error) {
+		var perCPU []uint64
+		if err := r.stats.Lookup(idx, &perCPU); err != nil {
+			return 0, err
+		}
+		var sum uint64
+		for _, v := range perCPU {
+			sum += v
+		}
+		return sum, nil
+	}
+
+	var s Stats
+	var err error
+	if s.IngressPackets, err = read(statIngress); err != nil {
+		return Stats{}, err
+	}
+	if s.RedirectedPackets, err = read(statRedirected); err != nil {
+		return Stats{}, err
+	}
+	if s.EgressPackets, err = read(statEgress); err != nil {
+		return Stats{}, err
+	}
+	if s.NewFlows, err = read(statNewFlows); err != nil {
+		return Stats{}, err
+	}
+	return s, nil
+}
+
+// Close detaches the programs and releases all eBPF resources.
+func (r *Redirector) Close() error {
+	var errs []error
+	if r.egress != nil {
+		errs = append(errs, r.egress.Close())
+	}
+	if r.ingress != nil {
+		errs = append(errs, r.ingress.Close())
+	}
+	if r.coll != nil {
+		r.coll.Close()
+	}
+	return errors.Join(errs...)
+}

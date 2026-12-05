@@ -1,0 +1,221 @@
+package gateway
+
+import (
+	"context"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"socksgate/internal/config"
+	"socksgate/internal/socks"
+)
+
+func mustConfig(t *testing.T, doc string) *config.Config {
+	t.Helper()
+	cfg, err := config.Load([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+const secretConfig = `
+admin:
+  listen: 127.0.0.1:9090
+  token: supertoken
+upstreams:
+  - name: a
+    url: socks5://user:pass@proxy.example.com:1080
+  - name: b
+    url: socks5://plain@proxy2.example.com:1080
+`
+
+func TestRedactAndMergeSecrets(t *testing.T) {
+	orig := mustConfig(t, secretConfig)
+
+	redacted := redactConfig(orig)
+	if strings.Contains(redacted.Upstreams[0].URL, "pass") {
+		t.Fatalf("password not redacted: %s", redacted.Upstreams[0].URL)
+	}
+	if redacted.Admin.Token != SecretPlaceholder {
+		t.Fatalf("token not redacted: %q", redacted.Admin.Token)
+	}
+	if redacted.Upstreams[1].URL != orig.Upstreams[1].URL {
+		t.Fatalf("URL without password changed: %s", redacted.Upstreams[1].URL)
+	}
+
+	data, err := yaml.Marshal(redacted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitted := mustConfig(t, string(data))
+	merged, err := mergeSecrets(submitted, orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.Upstreams[0].URL != orig.Upstreams[0].URL {
+		t.Fatalf("merged URL = %s, want %s", merged.Upstreams[0].URL, orig.Upstreams[0].URL)
+	}
+	if merged.Admin.Token != "supertoken" {
+		t.Fatalf("merged token = %q", merged.Admin.Token)
+	}
+}
+
+func TestMergeSecretsUnknownUpstream(t *testing.T) {
+	orig := mustConfig(t, secretConfig)
+	submitted := mustConfig(t, `
+upstreams:
+  - name: new
+    url: socks5://user:__SOCKSGATE_SECRET__@proxy.example.com:1080
+`)
+	if _, err := mergeSecrets(submitted, orig); err == nil {
+		t.Fatal("expected an error for a placeholder without a matching upstream")
+	}
+}
+
+func TestRestartRequiredFields(t *testing.T) {
+	base := mustConfig(t, `
+upstreams:
+  - name: a
+    url: socks5://h:1
+`)
+	changed := mustConfig(t, `
+log_level: debug
+admin: {listen: "127.0.0.1:9999"}
+sniff: {enabled: true, timeout: 50ms}
+relay: {idle_timeout: 5s}
+upstreams:
+  - name: a
+    url: socks5://h:1
+`)
+	got := strings.Join(restartRequiredFields(base, changed), ",")
+	want := "log_level,sniff,relay.idle_timeout,admin"
+	if got != want {
+		t.Fatalf("restart fields = %q, want %q", got, want)
+	}
+	if fields := restartRequiredFields(base, base); len(fields) != 0 {
+		t.Fatalf("unchanged config reported %v", fields)
+	}
+
+	// A YAML round trip must not look like a change (pointer identity).
+	data, err := yaml.Marshal(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roundTripped := mustConfig(t, string(data))
+	if fields := restartRequiredFields(base, roundTripped); len(fields) != 0 {
+		t.Fatalf("round-tripped config reported %v", fields)
+	}
+	if fields := changedUpstreamSections(base, roundTripped); len(fields) != 0 {
+		t.Fatalf("round-tripped config reported %v", fields)
+	}
+}
+
+func TestChangedUpstreamSections(t *testing.T) {
+	base := mustConfig(t, `
+upstreams:
+  - name: a
+    url: socks5://h:1
+`)
+	changed := mustConfig(t, `
+selection: {strategy: round_robin}
+health: {interval: 3s}
+relay: {dial_timeout: 4s}
+upstreams:
+  - name: b
+    url: socks5://h:2
+`)
+	got := strings.Join(changedUpstreamSections(base, changed), ",")
+	want := "upstreams,selection,health,relay.dial_timeout"
+	if got != want {
+		t.Fatalf("changed sections = %q, want %q", got, want)
+	}
+	if fields := changedUpstreamSections(base, base); len(fields) != 0 {
+		t.Fatalf("unchanged config reported %v", fields)
+	}
+}
+
+func TestSaveConfig(t *testing.T) {
+	cfg := mustConfig(t, secretConfig)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+
+	if err := saveConfig(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := st.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("config mode = %o, want 600", perm)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := config.Load(data)
+	if err != nil {
+		t.Fatalf("saved config does not reload: %v", err)
+	}
+	if reloaded.Upstreams[0].URL != cfg.Upstreams[0].URL {
+		t.Fatalf("round trip changed URL: %s", reloaded.Upstreams[0].URL)
+	}
+}
+
+func TestRuntimeUpdateConfig(t *testing.T) {
+	ctx := context.Background()
+	cfg := mustConfig(t, `
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
+`)
+	rt, err := New(ctx, Options{
+		ConfigPath:    filepath.Join(t.TempDir(), "config.yaml"),
+		Config:        cfg,
+		Logger:        slog.Default(),
+		Metrics:       socks.NewMetrics(),
+		InterceptAddr: "127.0.0.1:15001",
+		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
+		Version:       "test",
+		Started:       time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldPool := rt.Pool()
+	res, err := rt.UpdateConfig([]byte(`
+log_level: debug
+upstreams:
+  - {name: b, url: "socks5://127.0.0.1:1081", health: {enabled: false}}
+`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt.Pool() == oldPool {
+		t.Fatal("pool was not hot-swapped")
+	}
+	if rt.Switcher().Pool() != rt.Pool() {
+		t.Fatal("switcher does not point at the new pool")
+	}
+	if len(res.Applied) != 1 || res.Applied[0] != "upstreams" {
+		t.Fatalf("applied = %v", res.Applied)
+	}
+	if len(res.RestartRequired) != 1 || res.RestartRequired[0] != "log_level" {
+		t.Fatalf("restart_required = %v", res.RestartRequired)
+	}
+
+	before := rt.Pool()
+	if _, err := rt.UpdateConfig([]byte("upstreams: []"), false); err == nil {
+		t.Fatal("expected invalid config to be rejected")
+	}
+	if rt.Pool() != before {
+		t.Fatal("pool changed after a failed update")
+	}
+}

@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>socksgate</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f1115; --panel: #171a21; --border: #2a2f3a;
+    --text: #e6e9ef; --muted: #8b93a1; --accent: #4cc2ff;
+    --ok: #43d17c; --bad: #ff5c7a;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f4f6fa; --panel: #ffffff; --border: #d7dee8;
+    --text: #17202e; --muted: #5c6878; --accent: #0b7fc2;
+    --ok: #0d8f4a; --bad: #c62b47;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header { display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 20px; border-bottom: 1px solid var(--border); }
+  h1 { font-size: 16px; margin: 0; letter-spacing: .5px; }
+  h1 span { color: var(--muted); font-weight: 400; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .7px;
+    color: var(--muted); margin: 22px 0 8px; }
+  header .right { display: flex; gap: 12px; align-items: center; }
+  input, button, textarea {
+    font: inherit; color: inherit; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px;
+  }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #06121a; font-weight: 600; }
+  nav { display: flex; gap: 8px; padding: 12px 20px 0; }
+  nav button { border-radius: 6px 6px 0 0; border-bottom: none; color: var(--muted); }
+  nav button.active { color: var(--text); background: var(--panel); border-color: var(--border); }
+  main { padding: 20px; }
+  section[hidden] { display: none; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
+  .card .value { font-size: 20px; margin-top: 4px; overflow-wrap: anywhere; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+  tr:last-child td { border-bottom: none; }
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { color: var(--text); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+  .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  textarea { width: 100%; height: min(60vh, 560px); resize: vertical; line-height: 1.5; }
+  pre#config-result { background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px; white-space: pre-wrap; min-height: 20px; }
+  .grid.two { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  canvas { width: 100%; height: 220px; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .legend .item { display: flex; align-items: center; gap: 6px; }
+  .legend .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  #banner { display: none; margin: 12px 20px 0; padding: 8px 12px;
+    border: 1px solid var(--bad); border-radius: 6px; color: var(--bad); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>socksgate <span id="version"></span></h1>
+  <div class="right">
+    <input id="token" type="password" placeholder="API token (optional)" autocomplete="off">
+    <span id="uptime" class="muted"></span>
+    <button id="theme-toggle" type="button" aria-label="Toggle light/dark mode">☀</button>
+  </div>
+</header>
+<div id="banner"></div>
+
+<nav>
+  <button data-tab="overview" class="active">Overview</button>
+  <button data-tab="flows">Flows</button>
+  <button data-tab="config">Config</button>
+  <button data-tab="api">API</button>
+</nav>
+
+<main>
+  <section id="tab-overview">
+    <div class="grid">
+      <div class="card"><div class="label">Interface</div><div class="value" id="v-iface">-</div></div>
+      <div class="card"><div class="label">Intercept</div><div class="value" id="v-intercept">-</div></div>
+      <div class="card"><div class="label">Active / accepted</div><div class="value" id="v-conns">-</div></div>
+      <div class="card"><div class="label">Relayed bytes</div><div class="value" id="v-bytes">-</div></div>
+      <div class="card"><div class="label">Redirected / ingress</div><div class="value" id="v-redirected">-</div></div>
+      <div class="card"><div class="label">New flows</div><div class="value" id="v-flows">-</div></div>
+      <div class="card"><div class="label">CPU</div><div class="value" id="v-cpu">-</div></div>
+      <div class="card"><div class="label">Memory (RSS / limit)</div><div class="value" id="v-ram">-</div></div>
+      <div class="card"><div class="label">Threads / goroutines</div><div class="value" id="v-threads">-</div></div>
+      <div class="card"><div class="label">Load 1m / 5m / 15m</div><div class="value" id="v-load">-</div></div>
+    </div>
+    <h2>Upstreams</h2>
+    <table>
+      <thead><tr><th>Name</th><th>Type</th><th>Address</th><th>Health</th><th>Latency</th><th>Data up/down</th><th>Last error</th></tr></thead>
+      <tbody id="upstreams-body"></tbody>
+    </table>
+
+    <h2>Graphs</h2>
+    <div class="grid two">
+      <div class="card">
+        <div class="label">Latency (ms)</div>
+        <canvas id="chart-latency"></canvas>
+        <div id="legend-latency" class="legend"></div>
+      </div>
+      <div class="card">
+        <div class="label">Throughput (MiB/s)</div>
+        <canvas id="chart-rate"></canvas>
+        <div id="legend-rate" class="legend"></div>
+      </div>
+      <div class="card">
+        <div class="label">Process CPU (%)</div>
+        <canvas id="chart-cpu"></canvas>
+        <div id="legend-cpu" class="legend"></div>
+      </div>
+      <div class="card">
+        <div class="label">Process memory (MiB)</div>
+        <canvas id="chart-mem"></canvas>
+        <div id="legend-mem" class="legend"></div>
+      </div>
+    </div>
+    <p class="muted">A sample every 5 seconds, last 10 minutes. Throughput is derived from per-upstream byte counters, which are updated when a connection closes.</p>
+
+  </section>
+
+  <section id="tab-flows" hidden>
+    <div class="toolbar">
+      <label>Source <input id="flow-src" placeholder="IP, IP:port or CIDR" style="width:180px"></label>
+      <label>Destination <input id="flow-dst" placeholder="IP, IP:port or CIDR" style="width:180px"></label>
+      <label>Upstream <select id="flow-upstream"><option value="">all</option></select></label>
+      <label>Domain <input id="flow-domain" placeholder="substring" style="width:130px"></label>
+      <label>Limit <input id="flow-limit" type="number" min="1" max="4096" value="256" style="width:90px"></label>
+      <button id="flows-refresh">Apply</button>
+      <button id="flows-reset">Reset</button>
+      <span id="flow-meta" class="muted"></span>
+    </div>
+    <table>
+      <thead><tr>
+        <th class="sortable" data-sort="client" data-label="Client">Client</th>
+        <th class="sortable" data-sort="destination" data-label="Original destination">Original destination</th>
+        <th class="sortable" data-sort="upstream" data-label="Upstream">Upstream</th>
+        <th class="sortable" data-sort="domain" data-label="Domain">Domain</th>
+        <th class="sortable" data-sort="age" data-label="Age">Age</th>
+      </tr></thead>
+      <tbody id="flows-body"></tbody>
+    </table>
+  </section>
+
+  <section id="tab-config" hidden>
+    <div class="toolbar">
+      <span class="muted">File:</span> <span id="config-path">-</span>
+      <label><input id="config-persist" type="checkbox" checked> Write to disk</label>
+      <button id="config-validate">Validate</button>
+      <button id="config-save" class="primary">Save &amp; apply</button>
+      <button id="config-reload">Reload</button>
+    </div>
+    <textarea id="config-yaml" spellcheck="false" placeholder="Loading configuration..."></textarea>
+    <pre id="config-result"></pre>
+  </section>
+
+  <section id="tab-api" hidden>
+    <p>OpenAPI 3 specification and interactive documentation:</p>
+    <ul>
+      <li><a href="/api/docs" target="_blank" rel="noreferrer">Swagger UI</a></li>
+      <li><a href="/api/openapi.yaml" target="_blank" rel="noreferrer">/api/openapi.yaml</a></li>
+      <li><a href="/metrics" target="_blank" rel="noreferrer">/metrics</a> (Prometheus)</li>
+    </ul>
+    <p class="muted">The Swagger UI page loads its assets from unpkg.com; the API itself works offline.</p>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let token = sessionStorage.getItem('socksgate.token') || '';
+let activeTab = 'overview';
+
+$('token').value = token;
+$('token').addEventListener('input', () => {
+  token = $('token').value.trim();
+  sessionStorage.setItem('socksgate.token', token);
+});
+
+function banner(msg) {
+  const b = $('banner');
+  b.textContent = msg || '';
+  b.style.display = msg ? 'block' : 'none';
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {});
+  if (opts.body) headers['Content-Type'] = 'application/json';
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  let res;
+  try {
+    res = await fetch(path, Object.assign({}, opts, { headers }));
+  } catch (e) {
+    throw new Error('network: ' + e.message);
+  }
+  if (res.status === 401) {
+    $('token').focus();
+    throw new Error('unauthorized - enter the API token');
+  }
+  const text = await res.text();
+  let body = null;
+  if (text) {
+    try { body = JSON.parse(text); } catch (e) { body = text; }
+  }
+  if (!res.ok) {
+    throw new Error((body && body.error) || (typeof body === 'string' ? body : res.statusText));
+  }
+  return body;
+}
+
+const fmtBytes = (n) => {
+  n = Number(n) || 0;
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + ' ' + units[i];
+};
+
+const fmtDur = (sec) => {
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const d = Math.floor(sec / 86400); sec %= 86400;
+  const h = Math.floor(sec / 3600); sec %= 3600;
+  const m = Math.floor(sec / 60); const s = sec % 60;
+  if (d) return d + 'd ' + h + 'h';
+  if (h) return h + 'h ' + m + 'm';
+  if (m) return m + 'm ' + s + 's';
+  return s + 's';
+};
+
+const set = (id, v) => { $(id).textContent = v; };
+
+function cell(tr, text, cls) {
+  const td = document.createElement('td');
+  td.textContent = text == null ? '' : String(text);
+  if (cls) td.className = cls;
+  tr.appendChild(td);
+}
+
+function renderUpstreams(list) {
+  const tb = $('upstreams-body');
+  tb.replaceChildren();
+  if (!list.length) {
+    const tr = document.createElement('tr');
+    cell(tr, 'No upstreams', 'muted');
+    tb.appendChild(tr);
+    return;
+  }
+  for (const u of list) {
+    const tr = document.createElement('tr');
+    cell(tr, u.name);
+    cell(tr, u.kind === 'wireguard' ? 'wireguard' : 'socks5');
+    let addr = u.interface || '';
+    if (u.kind !== 'wireguard') {
+      addr = (u.addresses && u.addresses.length) ? u.addresses.join(', ') : (u.server || '');
+    }
+    cell(tr, addr);
+    cell(tr, u.healthy ? 'healthy' : 'down', u.healthy ? 'ok' : 'bad');
+    cell(tr, (Number(u.latency_ms) || 0).toFixed(1) + ' ms');
+    cell(tr, fmtBytes(u.bytes_up || 0) + ' / ' + fmtBytes(u.bytes_down || 0));
+    cell(tr, u.last_error || '');
+    tb.appendChild(tr);
+  }
+}
+
+async function refreshStatus() {
+  try {
+    const st = await api('/api/v1/status');
+    banner('');
+    set('version', st.version || '');
+    set('uptime', fmtDur(st.uptime_seconds || 0) + ' uptime');
+    set('v-iface', st.interface || '-');
+    set('v-intercept', st.intercept_addr || '-');
+    set('v-conns', (st.socks.active || 0) + ' / ' + (st.socks.accepted || 0));
+    set('v-bytes', fmtBytes((st.socks.client_to_upstream_bytes || 0) + (st.socks.upstream_to_client_bytes || 0)));
+    const e = st.ebpf;
+    set('v-redirected', e ? e.redirected_packets + ' / ' + e.ingress_packets : '-');
+    set('v-flows', e ? String(e.new_flows) : '-');
+    const pr = st.process || {};
+    set('v-cpu', (Number(pr.cpu_percent) || 0).toFixed(1) + ' %');
+    set('v-ram', fmtBytes(pr.rss_bytes || 0) + ' / ' + fmtBytes(pr.memory_limit_bytes || 0));
+    set('v-threads', (pr.threads || 0) + ' / ' + (pr.goroutines || 0));
+    set('v-load', [pr.load1, pr.load5, pr.load15].map((v) => (Number(v) || 0).toFixed(2)).join(' / '));
+    lastUpstreams = st.upstreams || [];
+    renderUpstreams(lastUpstreams);
+    renderUpstreamFilter(lastUpstreams);
+    recordHistory(lastUpstreams, pr);
+    if (activeTab === 'overview') refreshGraphs();
+  } catch (err) {
+    banner(err.message);
+  }
+}
+
+let lastFlows = [];
+let flowSort = { key: 'age', dir: 1 };
+
+const cmpText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+async function refreshFlows() {
+  try {
+    const limit = Math.min(4096, Math.max(1, parseInt($('flow-limit').value, 10) || 256));
+    const params = new URLSearchParams();
+    params.set('limit', limit);
+    const src = $('flow-src').value.trim();
+    const dst = $('flow-dst').value.trim();
+    const upstream = $('flow-upstream').value;
+    const domain = $('flow-domain').value.trim();
+    if (src) params.set('src', src);
+    if (dst) params.set('dst', dst);
+    if (upstream) params.set('upstream', upstream);
+    if (domain) params.set('domain', domain);
+
+    const res = await api('/api/v1/flows?' + params.toString());
+    lastFlows = res.flows || [];
+    $('flow-meta').textContent = lastFlows.length + ' flow(s)' + (res.truncated ? ' (truncated)' : '');
+    renderFlows();
+    banner('');
+  } catch (err) {
+    banner(err.message);
+  }
+}
+
+function renderFlows() {
+  const rows = lastFlows.slice().sort((a, b) => {
+    let c = 0;
+    switch (flowSort.key) {
+      case 'client':
+        c = cmpText(a.client_ip, b.client_ip) || (a.client_port - b.client_port);
+        break;
+      case 'destination':
+        c = cmpText(a.destination_ip, b.destination_ip) || (a.destination_port - b.destination_port);
+        break;
+      case 'upstream':
+        c = cmpText(a.upstream || '', b.upstream || '');
+        break;
+      case 'domain':
+        c = cmpText(a.domain || '', b.domain || '');
+        break;
+      default:
+        c = a.age_seconds - b.age_seconds;
+        break;
+    }
+    return c * flowSort.dir;
+  });
+
+  const tb = $('flows-body');
+  tb.replaceChildren();
+  for (const f of rows) {
+    const tr = document.createElement('tr');
+    cell(tr, f.client_ip + ':' + f.client_port);
+    cell(tr, f.destination_ip + ':' + f.destination_port);
+    cell(tr, f.upstream || '-');
+    cell(tr, f.domain || '-');
+    cell(tr, fmtDur(f.age_seconds));
+    tb.appendChild(tr);
+  }
+}
+
+function renderSortIndicators() {
+  document.querySelectorAll('th.sortable').forEach((th) => {
+    const active = th.dataset.sort === flowSort.key;
+    th.textContent = th.dataset.label + (active ? (flowSort.dir > 0 ? ' ▲' : ' ▼') : '');
+  });
+}
+
+function renderUpstreamFilter(list) {
+  const sel = $('flow-upstream');
+  const names = list.map((u) => u.name);
+  const existing = [...sel.options].slice(1).map((o) => o.value);
+  if (names.length === existing.length && names.every((n, i) => n === existing[i])) return;
+  const current = sel.value;
+  sel.replaceChildren(new Option('all', ''));
+  for (const n of names) sel.append(new Option(n, n));
+  if (names.includes(current)) sel.value = current;
+}
+
+function setConfigBusy(busy) {
+  for (const id of ['config-validate', 'config-save', 'config-reload']) {
+    $(id).disabled = busy;
+  }
+}
+
+async function loadConfig() {
+  setConfigBusy(true);
+  $('config-result').textContent = 'Loading...';
+  try {
+    const doc = await api('/api/v1/config');
+    $('config-path').textContent = doc.path;
+    $('config-yaml').value = doc.yaml;
+    $('config-result').textContent = 'Loaded ' + doc.path;
+    banner('');
+  } catch (err) {
+    $('config-result').textContent = 'Load failed: ' + err.message;
+    banner(err.message);
+  } finally {
+    setConfigBusy(false);
+  }
+}
+
+async function validateConfig() {
+  setConfigBusy(true);
+  $('config-result').textContent = 'Validating...';
+  try {
+    const res = await api('/api/v1/config/validate', {
+      method: 'POST',
+      body: JSON.stringify({ yaml: $('config-yaml').value })
+    });
+    $('config-result').textContent = 'Configuration is valid.\n' + JSON.stringify(res, null, 2);
+  } catch (err) {
+    $('config-result').textContent = 'Invalid: ' + err.message;
+  } finally {
+    setConfigBusy(false);
+  }
+}
+
+async function saveConfig() {
+  const persist = $('config-persist').checked;
+  setConfigBusy(true);
+  $('config-result').textContent = 'Saving...';
+  try {
+    const res = await api('/api/v1/config', {
+      method: 'PUT',
+      body: JSON.stringify({ yaml: $('config-yaml').value, persist })
+    });
+    $('config-result').textContent = 'Applied.\n' + JSON.stringify(res, null, 2);
+    await refreshStatus();
+    if (persist) await loadConfig();
+  } catch (err) {
+    $('config-result').textContent = 'Error: ' + err.message;
+  } finally {
+    setConfigBusy(false);
+  }
+}
+
+const HISTORY_MAX = 120;
+const CHART_COLORS = ['#4cc2ff', '#43d17c', '#ffb84c', '#ff5c7a', '#b48cff', '#4ce0d2', '#f78cff', '#c9d14c'];
+const history = new Map();
+const procHistory = { cpu: [], rss: [] };
+let lastSample = null;
+let lastUpstreams = [];
+
+function pushCapped(arr, value) {
+  arr.push(value);
+  if (arr.length > HISTORY_MAX) arr.shift();
+}
+
+function recordHistory(upstreams, process) {
+  const now = Date.now();
+  const dt = lastSample ? Math.max(0.001, (now - lastSample.time) / 1000) : 0;
+  const present = new Set(upstreams.map((u) => u.name));
+  for (const name of history.keys()) {
+    if (!present.has(name)) history.delete(name);
+  }
+  for (const u of upstreams) {
+    let h = history.get(u.name);
+    if (!h) { h = { latency: [], rate: [] }; history.set(u.name, h); }
+    const total = (u.bytes_up || 0) + (u.bytes_down || 0);
+    const prev = lastSample && lastSample.bytes.has(u.name) ? lastSample.bytes.get(u.name) : total;
+    const rate = dt > 0 ? Math.max(0, total - prev) / dt : 0;
+    pushCapped(h.latency, Number(u.latency_ms) || 0);
+    pushCapped(h.rate, rate);
+  }
+  lastSample = { time: now, bytes: new Map(upstreams.map((u) => [u.name, (u.bytes_up || 0) + (u.bytes_down || 0)])) };
+
+  pushCapped(procHistory.cpu, Number(process.cpu_percent) || 0);
+  pushCapped(procHistory.rss, (Number(process.rss_bytes) || 0) / 1024 / 1024);
+}
+
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const exp = Math.floor(Math.log10(v));
+  const base = Math.pow(10, exp);
+  const f = v / base;
+  const nf = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
+  return nf * base;
+}
+
+function fmtNum(v) {
+  if (v >= 100) return v.toFixed(0);
+  if (v >= 10) return v.toFixed(1);
+  return v.toFixed(2);
+}
+
+function chartColors() {
+  const cs = getComputedStyle(document.documentElement);
+  return {
+    grid: cs.getPropertyValue('--border').trim() || '#2a2f3a',
+    text: cs.getPropertyValue('--muted').trim() || '#8b93a1',
+  };
+}
+
+function drawChart(canvas, series) {
+  const colors = chartColors();
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = canvas.clientWidth || 600;
+  const cssH = canvas.clientHeight || 220;
+  const wpx = Math.round(cssW * dpr);
+  const hpx = Math.round(cssH * dpr);
+  if (canvas.width !== wpx || canvas.height !== hpx) {
+    canvas.width = wpx;
+    canvas.height = hpx;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const pad = { l: 48, r: 10, t: 10, b: 22 };
+  const w = Math.max(1, cssW - pad.l - pad.r);
+  const h = Math.max(1, cssH - pad.t - pad.b);
+
+  let max = 0;
+  for (const s of series) for (const v of s.values) if (v > max) max = v;
+  max = niceMax(max);
+
+  ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + h - (h * i) / 4;
+    ctx.strokeStyle = colors.grid;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + w, y); ctx.stroke();
+    ctx.fillStyle = colors.text;
+    ctx.fillText(fmtNum((max * i) / 4), 4, y + 4);
+  }
+  ctx.fillStyle = colors.text;
+  ctx.fillText('now', pad.l + w - 22, cssH - 4);
+  ctx.fillText('-' + Math.round((HISTORY_MAX * 5) / 60) + 'm', pad.l, cssH - 4);
+
+  for (const s of series) {
+    if (s.values.length === 0) continue;
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < s.values.length; i++) {
+      const x = pad.l + w - ((s.values.length - 1 - i) / (HISTORY_MAX - 1)) * w;
+      const y = pad.t + h - (Math.min(s.values[i], max) / max) * h;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+}
+
+function renderLegend(id, series, format) {
+  const el = $(id);
+  el.replaceChildren();
+  for (const s of series) {
+    const item = document.createElement('span');
+    item.className = 'item';
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = s.color;
+    const label = document.createElement('span');
+    const last = s.values.length ? s.values[s.values.length - 1] : 0;
+    label.textContent = s.name + ': ' + format(last);
+    item.append(swatch, label);
+    el.append(item);
+  }
+}
+
+function refreshGraphs() {
+  const colorOf = new Map(lastUpstreams.map((u, i) => [u.name, CHART_COLORS[i % CHART_COLORS.length]]));
+  const latency = [];
+  const rate = [];
+  for (const u of lastUpstreams) {
+    const h = history.get(u.name);
+    if (!h) continue;
+    const color = colorOf.get(u.name);
+    latency.push({ name: u.name, color, values: h.latency });
+    rate.push({ name: u.name, color, values: h.rate.map((v) => v / 1024 / 1024) });
+  }
+  drawChart($('chart-latency'), latency);
+  drawChart($('chart-rate'), rate);
+  renderLegend('legend-latency', latency, (v) => fmtNum(v) + ' ms');
+  renderLegend('legend-rate', rate, (v) => fmtNum(v) + ' MiB/s');
+
+  const cpu = [{ name: 'process', color: '#4cc2ff', values: procHistory.cpu }];
+  const mem = [{ name: 'rss', color: '#43d17c', values: procHistory.rss }];
+  drawChart($('chart-cpu'), cpu);
+  drawChart($('chart-mem'), mem);
+  renderLegend('legend-cpu', cpu, (v) => fmtNum(v) + ' %');
+  renderLegend('legend-mem', mem, (v) => fmtNum(v) + ' MiB');
+}
+
+document.querySelectorAll('nav button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeTab = btn.dataset.tab;
+    document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('main section').forEach((s) => { s.hidden = s.id !== 'tab-' + activeTab; });
+    if (activeTab === 'flows') refreshFlows();
+    if (activeTab === 'overview') refreshGraphs();
+    if (activeTab === 'config' && !$('config-yaml').value) loadConfig();
+  });
+});
+
+$('flows-refresh').addEventListener('click', refreshFlows);
+$('flows-reset').addEventListener('click', () => {
+  $('flow-src').value = '';
+  $('flow-dst').value = '';
+  $('flow-upstream').value = '';
+  $('flow-domain').value = '';
+  refreshFlows();
+});
+for (const id of ['flow-src', 'flow-dst', 'flow-domain']) {
+  $(id).addEventListener('keydown', (ev) => { if (ev.key === 'Enter') refreshFlows(); });
+}
+$('flow-upstream').addEventListener('change', refreshFlows);
+document.querySelectorAll('th.sortable').forEach((th) => {
+  th.addEventListener('click', () => {
+    const key = th.dataset.sort;
+    flowSort = { key, dir: flowSort.key === key ? -flowSort.dir : 1 };
+    renderSortIndicators();
+    renderFlows();
+  });
+});
+renderSortIndicators();
+$('config-validate').addEventListener('click', validateConfig);
+$('config-save').addEventListener('click', saveConfig);
+$('config-reload').addEventListener('click', loadConfig);
+
+function storedTheme() {
+  try { return localStorage.getItem('socksgate.theme'); } catch (e) { return null; }
+}
+
+function applyTheme(theme) {
+  if (theme === 'light') {
+    document.documentElement.dataset.theme = 'light';
+  } else {
+    delete document.documentElement.dataset.theme;
+  }
+  try { localStorage.setItem('socksgate.theme', theme); } catch (e) {}
+  const btn = $('theme-toggle');
+  btn.textContent = theme === 'light' ? '☾' : '☀';
+  btn.title = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+  if (activeTab === 'overview') refreshGraphs();
+}
+
+const systemPrefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+applyTheme(storedTheme() || (systemPrefersLight ? 'light' : 'dark'));
+$('theme-toggle').addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  applyTheme(next);
+});
+
+refreshStatus();
+setInterval(() => {
+  if (document.hidden) return;
+  refreshStatus();
+  if (activeTab === 'flows') refreshFlows();
+}, 5000);
+
+window.addEventListener('resize', () => {
+  if (activeTab === 'overview') refreshGraphs();
+});
+</script>
+</body>
+</html>
