@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
 - Warn when the configuration file is readable by other users.
 - Bump `golang.org/x/sys` to 0.44.0 (GO-2026-5024).
 
+### Changed
+- Build a static binary (`CGO_ENABLED=0`).
+- Strip absolute build paths from the embedded eBPF object.
+
 ### Fixed
 - Clamp the `GOMEMLIMIT` conversion and guard the byte counter conversion
   flagged by gosec.

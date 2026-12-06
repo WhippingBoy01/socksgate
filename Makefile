@@ -11,7 +11,7 @@ MULTIARCH := $(shell gcc -print-multiarch 2>/dev/null || echo x86_64-linux-gnu)
 
 BPF_SRC    := internal/redirect/bpf/tc_redirect.c
 BPF_OBJ    := internal/redirect/bpf/tc_redirect.o
-BPF_CFLAGS := -O2 -g -I/usr/include -I/usr/include/$(MULTIARCH)
+BPF_CFLAGS := -O2 -g -fdebug-prefix-map=$(CURDIR)=. -fdebug-compilation-dir=. -I/usr/include -I/usr/include/$(MULTIARCH)
 
 ifeq ($(shell command -v $(CLANG) 2>/dev/null),)
 BPF_CC := $(ZIG) cc -target bpfel-linux-gnu
@@ -30,7 +30,7 @@ $(BPF_OBJ): $(BPF_SRC)
 
 build: bpf
 	mkdir -p bin
-	$(GO) build -trimpath -o bin/socksgate ./cmd/socksgate
+	CGO_ENABLED=0 $(GO) build -trimpath -o bin/socksgate ./cmd/socksgate
 
 test: bpf
 	$(GO) test ./...
