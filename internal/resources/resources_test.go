@@ -62,11 +62,11 @@ func TestFlowEntriesScaling(t *testing.T) {
 		memory uint64
 		want   uint32
 	}{
-		{0, 21845},         // floor: 4 MiB
-		{128 << 20, 21845}, // 128 MiB -> 4 MiB budget floor
-		{1 << 30, 87381},   // 1 GiB -> 16 MiB budget
-		{16 << 30, 349525}, // 16 GiB -> capped at 64 MiB
-		{1 << 40, 349525},  // huge -> cap
+		{0, 18724},         // floor: 4 MiB
+		{128 << 20, 18724}, // 128 MiB -> 4 MiB budget floor
+		{1 << 30, 74898},   // 1 GiB -> 16 MiB budget
+		{16 << 30, 299593}, // 16 GiB -> capped at 64 MiB
+		{1 << 40, 299593},  // huge -> cap
 	}
 	for _, tt := range tests {
 		if got := (Info{MemoryBytes: tt.memory}).FlowEntries(); got != tt.want {

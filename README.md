@@ -314,8 +314,8 @@ Microbenchmarks on the development machine (12th Gen Intel i7-1255U):
 
 ```
 BenchmarkRelay-12                 40980 ns/op   6396.83 MB/s   0 B/op   0 allocs/op
-BenchmarkParseTLSClientHello-12      70.99 ns/op                    2 allocs/op
-BenchmarkParseHTTPHost-12          229.4 ns/op                      3 allocs/op
+BenchmarkParseTLSClientHello-12      53.70 ns/op   1415 MB/s       1 alloc/op
+BenchmarkParseHTTPHost-12           112.3 ns/op     703 MB/s       1 alloc/op
 ```
 
 End-to-end through the complete data path (client container -> socksgate on
@@ -388,7 +388,8 @@ When `admin.token` is set, send `Authorization: Bearer <token>` on every
 | GET | `/metrics` | Prometheus metrics |
 
 `/api/v1/flows` accepts `limit` (1-4096), `src` and `dst` (`IP`, `IP:port` or
-`CIDR`), `upstream` (name substring) and `domain` (substring):
+`CIDR`), `upstream` (name substring), `group` (routing group substring) and
+`domain` (substring):
 
 ```sh
 curl -s 'http://127.0.0.1:9090/api/v1/flows?limit=50&dst=93.184.216.0/24' | jq
@@ -433,8 +434,8 @@ Debugging is also available on stderr:
   direction and duration.
 - `SIGUSR1` dumps the eBPF counters (ingress packets, redirected packets,
   egress packets, new flows) and up to 256 active redirect flows
-  (`client -> original destination`, chosen upstream, age). Individual flows
-  are logged at debug level.
+  (`client -> original destination`, chosen upstream, group, age). Individual
+  flows are logged at debug level.
 
 ```sh
 kill -USR1 $(pidof socksgate)

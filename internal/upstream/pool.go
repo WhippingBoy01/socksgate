@@ -187,13 +187,15 @@ func (p *Pool) candidates(exclude map[*Endpoint]struct{}, group string) []*Endpo
 			minPriority = ep.Priority
 		}
 	}
-	out := make([]*Endpoint, 0, len(list))
+	// Compact in place instead of allocating a new slice per dial.
+	n := 0
 	for _, ep := range list {
 		if ep.Priority == minPriority {
-			out = append(out, ep)
+			list[n] = ep
+			n++
 		}
 	}
-	return out
+	return list[:n]
 }
 
 const unknownLatency = 100 * time.Millisecond
@@ -326,6 +328,16 @@ func latencyOr(ep *Endpoint) time.Duration {
 		return l
 	}
 	return unknownLatency
+}
+
+// UpstreamGroup returns the routing group of the named upstream.
+func (p *Pool) UpstreamGroup(name string) string {
+	for _, ep := range p.endpoints {
+		if ep.Name == name {
+			return ep.Group
+		}
+	}
+	return ""
 }
 
 // RecordBytes attributes relayed bytes to the named upstream.

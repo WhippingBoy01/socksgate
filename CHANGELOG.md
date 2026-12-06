@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - Routing rules that select upstream groups by client (src), destination
   (dst), sniffed domain, TCP port or DSCP value, with a fallback group.
+- Flows show the routing group and can be filtered by it.
 - Sticky upstream selection (`selection.strategy: sticky`, `sticky_ttl`).
 - Optional eBPF UDP blocking (`block_udp_ports`, e.g. 443 to force QUIC onto
   TCP).
@@ -23,6 +24,7 @@ All notable changes to this project are documented here. The format follows
   headers for the GUI, docs and API.
 
 ### Changed
+- Reduced the SNI/Host parser to one allocation per connection.
 - The default health probe target is now `9.9.9.9:443`, defined in the
   configuration defaults instead of being hardcoded in the upstream package.
 - Raise the soft `RLIMIT_NOFILE` to the hard limit at startup.

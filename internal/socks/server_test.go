@@ -78,7 +78,7 @@ func TestServerSniffedHostIsUsed(t *testing.T) {
 		staticResolver: staticResolver{addr: "93.184.216.34:443", dscp: 46},
 		annotated:      make(chan struct{}, 1),
 	}
-	dialer := &fakeDialer{addr: echo, calls: calls}
+	dialer := &fakeDialer{addr: echo, calls: calls, group: "yt"}
 	addr, _ := startServer(t, Config{
 		Dialer:   dialer,
 		Resolver: resolver,
@@ -119,6 +119,9 @@ func TestServerSniffedHostIsUsed(t *testing.T) {
 	if got := resolver.domain(); got != "sniffed.example" {
 		t.Fatalf("recorded domain = %q, want sniffed.example", got)
 	}
+	if got := resolver.group(); got != "yt" {
+		t.Fatalf("recorded group = %q, want yt", got)
+	}
 }
 
 // ---- test helpers -------------------------------------------------------
@@ -129,7 +132,10 @@ type fakeDialer struct {
 	bytes    chan [2]int64
 	clientIP net.IP
 	dscp     uint8
+	group    string
 }
+
+func (d *fakeDialer) UpstreamGroup(string) string { return d.group }
 
 func (d *fakeDialer) RecordBytes(_ string, up, down int64) {
 	if d.bytes != nil {
@@ -156,13 +162,15 @@ type annotatingResolver struct {
 	mu        sync.Mutex
 	got       string
 	gotDomain string
+	gotGroup  string
 	annotated chan struct{}
 }
 
-func (r *annotatingResolver) AnnotateFlow(_ net.Addr, upstream, domain string) error {
+func (r *annotatingResolver) AnnotateFlow(_ net.Addr, upstream, domain, group string) error {
 	r.mu.Lock()
 	r.got = upstream
 	r.gotDomain = domain
+	r.gotGroup = group
 	r.mu.Unlock()
 	if r.annotated != nil {
 		select {
@@ -183,6 +191,12 @@ func (r *annotatingResolver) domain() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.gotDomain
+}
+
+func (r *annotatingResolver) group() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.gotGroup
 }
 
 type staticResolver struct {

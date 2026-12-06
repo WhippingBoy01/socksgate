@@ -27,6 +27,14 @@ func (s *Switcher) Swap(pool *Pool) { s.cur.Store(pool) }
 // Pool returns the current pool.
 func (s *Switcher) Pool() *Pool { return s.cur.Load() }
 
+// UpstreamGroup returns the routing group of an upstream in the current pool.
+func (s *Switcher) UpstreamGroup(name string) string {
+	if pool := s.cur.Load(); pool != nil {
+		return pool.UpstreamGroup(name)
+	}
+	return ""
+}
+
 // RecordBytes attributes relayed bytes to an upstream in the current pool.
 func (s *Switcher) RecordBytes(upstreamName string, up, down int64) {
 	if pool := s.cur.Load(); pool != nil {

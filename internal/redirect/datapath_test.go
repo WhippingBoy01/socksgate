@@ -124,15 +124,15 @@ func TestTCDataPath(t *testing.T) {
 	}
 
 	// Userspace records the chosen upstream in the same flow entry.
-	if err := r.AnnotateFlow(peer, "upstream-a", "example.com"); err != nil {
+	if err := r.AnnotateFlow(peer, "upstream-a", "example.com", "yt"); err != nil {
 		t.Fatalf("annotate flow: %v", err)
 	}
 	flows, _, err = r.Flows(10, FlowFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(flows) != 1 || flows[0].Upstream != "upstream-a" || flows[0].Domain != "example.com" {
-		t.Fatalf("flow metadata = %+v, want upstream-a/example.com", flows)
+	if len(flows) != 1 || flows[0].Upstream != "upstream-a" || flows[0].Domain != "example.com" || flows[0].Group != "yt" {
+		t.Fatalf("flow metadata = %+v, want upstream-a/example.com/yt", flows)
 	}
 
 	// Filters: upstream substring, source and destination CIDR/port.
@@ -144,6 +144,12 @@ func TestTCDataPath(t *testing.T) {
 	}
 	if got, _, err := r.Flows(10, FlowFilter{Domain: "EXAMPLE"}); err != nil || len(got) != 1 {
 		t.Fatalf("domain filter: %v %v", got, err)
+	}
+	if got, _, err := r.Flows(10, FlowFilter{Group: "YT"}); err != nil || len(got) != 1 {
+		t.Fatalf("group filter: %v %v", got, err)
+	}
+	if got, _, err := r.Flows(10, FlowFilter{Group: "other"}); err != nil || len(got) != 0 {
+		t.Fatalf("group filter should not match: %v %v", got, err)
 	}
 	if got, _, err := r.Flows(10, FlowFilter{Source: clientIP, SourcePort: clientPort}); err != nil || len(got) != 1 {
 		t.Fatalf("source filter: %v %v", got, err)

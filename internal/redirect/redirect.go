@@ -42,13 +42,16 @@ const (
 
 	// flowKeySize/flowValueSize match struct flow_key/flow_value.
 	flowKeySize   = 8
-	flowValueSize = 112
+	flowValueSize = 144
 	// upstreamOffset/upstreamLen locate the upstream name in flow_value.
 	upstreamOffset = 16
 	upstreamLen    = 32
 	// domainOffset/domainLen locate the sniffed host name in flow_value.
 	domainOffset = 48
 	domainLen    = 64
+	// groupOffset/groupLen locate the routing group in flow_value.
+	groupOffset = 112
+	groupLen    = 32
 	// dscpOffset locates the IPv4 DSCP byte in flow_value.
 	dscpOffset = 6
 
@@ -57,7 +60,6 @@ const (
 	statEgress     = 2
 	statNewFlows   = 3
 	statUDPDropped = 4
-	statMax        = 5
 )
 
 // Config describes where intercepted traffic should be delivered.
@@ -269,7 +271,7 @@ func (r *Redirector) OriginalDestination(peer net.Addr) (net.TCPAddr, uint8, boo
 // AnnotateFlow records which upstream (SOCKS5 proxy or WireGuard tunnel) was
 // chosen for an intercepted flow and, when sniffing produced one, the host
 // name the client asked for. It returns an error if the flow disappeared.
-func (r *Redirector) AnnotateFlow(peer net.Addr, upstreamName, domain string) error {
+func (r *Redirector) AnnotateFlow(peer net.Addr, upstreamName, domain, group string) error {
 	tcp, ok := peer.(*net.TCPAddr)
 	if !ok {
 		return fmt.Errorf("unsupported peer address %T", peer)
@@ -291,6 +293,8 @@ func (r *Redirector) AnnotateFlow(peer net.Addr, upstreamName, domain string) er
 	copy(value[upstreamOffset:upstreamOffset+upstreamLen], upstreamName)
 	clear(value[domainOffset : domainOffset+domainLen])
 	copy(value[domainOffset:domainOffset+domainLen], domain)
+	clear(value[groupOffset : groupOffset+groupLen])
+	copy(value[groupOffset:groupOffset+groupLen], group)
 	return r.flow.Update(key[:], value, ebpf.UpdateExist)
 }
 
@@ -302,6 +306,7 @@ type Flow struct {
 	DestinationIP   net.IP  `json:"destination_ip"`
 	DestinationPort uint16  `json:"destination_port"`
 	Upstream        string  `json:"upstream,omitempty"`
+	Group           string  `json:"group,omitempty"`
 	Domain          string  `json:"domain,omitempty"`
 	DSCP            uint8   `json:"dscp"`
 	AgeSeconds      float64 `json:"age_seconds"`
@@ -318,6 +323,7 @@ type FlowFilter struct {
 	DestNet    *net.IPNet
 	DestPort   uint16
 	Upstream   string
+	Group      string
 	Domain     string
 }
 
@@ -346,6 +352,9 @@ func (f FlowFilter) matches(fl Flow) bool {
 		return false
 	}
 	if f.Domain != "" && !strings.Contains(strings.ToLower(fl.Domain), strings.ToLower(f.Domain)) {
+		return false
+	}
+	if f.Group != "" && !strings.Contains(strings.ToLower(fl.Group), strings.ToLower(f.Group)) {
 		return false
 	}
 	return true
@@ -378,6 +387,7 @@ func (r *Redirector) Flows(limit int, filter FlowFilter) (flows []Flow, truncate
 		}
 		f.Upstream = strings.TrimRight(string(value[upstreamOffset:upstreamOffset+upstreamLen]), "\x00")
 		f.Domain = strings.TrimRight(string(value[domainOffset:domainOffset+domainLen]), "\x00")
+		f.Group = strings.TrimRight(string(value[groupOffset:groupOffset+groupLen]), "\x00")
 		f.DSCP = value[dscpOffset]
 		if !filter.matches(f) {
 			continue

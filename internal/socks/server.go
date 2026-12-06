@@ -35,9 +35,15 @@ type ByteRecorder interface {
 }
 
 // FlowAnnotator is optionally implemented by a DestinationResolver to record
-// which upstream and host name were used for a flow.
+// which upstream, host name and routing group were used for a flow.
 type FlowAnnotator interface {
-	AnnotateFlow(peer net.Addr, upstream, domain string) error
+	AnnotateFlow(peer net.Addr, upstream, domain, group string) error
+}
+
+// UpstreamGrouper is optionally implemented by a Dialer to report the routing
+// group of the chosen upstream.
+type UpstreamGrouper interface {
+	UpstreamGroup(upstream string) string
 }
 
 // Config configures a Server.
@@ -202,7 +208,11 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 	defer upstreamConn.Close()
 
 	if annotator, ok := s.cfg.Resolver.(FlowAnnotator); ok {
-		if err := annotator.AnnotateFlow(client.RemoteAddr(), upstreamName, sniffedHost); err != nil {
+		group := ""
+		if grouper, ok := s.cfg.Dialer.(UpstreamGrouper); ok {
+			group = grouper.UpstreamGroup(upstreamName)
+		}
+		if err := annotator.AnnotateFlow(client.RemoteAddr(), upstreamName, sniffedHost, group); err != nil {
 			s.cfg.Logger.Debug("record flow metadata failed", "error", err)
 		}
 	}

@@ -248,6 +248,7 @@ func parseFlowFilter(r *http.Request) (redirect.FlowFilter, error) {
 	}
 	f.Upstream = q.Get("upstream")
 	f.Domain = q.Get("domain")
+	f.Group = q.Get("group")
 	return f, nil
 }
 
@@ -379,7 +380,9 @@ func writeJSONStatus(w http.ResponseWriter, code int, v any) {
 	w.WriteHeader(code)
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	enc.Encode(v)
+	if err := enc.Encode(v); err != nil {
+		slog.Debug("write JSON response", "error", err)
+	}
 }
 
 func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {

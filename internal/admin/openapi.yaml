@@ -77,6 +77,10 @@ paths:
           in: query
           description: Sniffed host name substring
           schema: {type: string}
+        - name: group
+          in: query
+          description: Routing group substring
+          schema: {type: string}
       responses:
         '200':
           description: Flows
@@ -250,6 +254,7 @@ components:
         destination_ip: {type: string}
         destination_port: {type: integer}
         upstream: {type: string, description: Chosen SOCKS5 proxy or WireGuard tunnel}
+        group: {type: string, description: Routing group of the chosen upstream}
         domain: {type: string, description: Sniffed TLS SNI / HTTP Host, when available}
         dscp: {type: integer, description: IPv4 DSCP value of the flow}
         age_seconds: {type: number}

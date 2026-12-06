@@ -128,7 +128,7 @@ func (i Info) maxConnections() int {
 }
 
 // FlowEntries sizes the eBPF flow table from available memory. Each LRU hash
-// element costs roughly 192 bytes (flow key/value plus kernel bookkeeping);
+// element costs roughly 224 bytes (flow key/value plus kernel bookkeeping);
 // the table is capped at ~2% of RAM (4 MiB..64 MiB).
 func (i Info) FlowEntries() uint32 {
 	budget := i.MemoryBytes / 64
@@ -138,7 +138,7 @@ func (i Info) FlowEntries() uint32 {
 	if budget > 64<<20 {
 		budget = 64 << 20
 	}
-	entries := budget / 192
+	entries := budget / 224
 	if entries < 16384 {
 		entries = 16384
 	}

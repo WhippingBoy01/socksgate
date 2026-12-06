@@ -49,8 +49,8 @@ func Read(conn net.Conn, opts Options) Result {
 	_ = conn.SetReadDeadline(time.Now().Add(opts.Timeout))
 	defer conn.SetReadDeadline(time.Time{})
 
-	buf := make([]byte, 0, opts.MaxBytes)
-	tmp := make([]byte, 1024)
+	buf := make([]byte, 0, min(opts.MaxBytes, 512))
+	var tmp [1024]byte
 	for len(buf) < opts.MaxBytes {
 		want := min(len(tmp), opts.MaxBytes-len(buf))
 		n, err := conn.Read(tmp[:want])
@@ -212,16 +212,25 @@ func parseSNI(data []byte) string {
 	return ""
 }
 
-var httpMethods = []string{
-	"GET ", "POST ", "PUT ", "HEAD ", "DELETE ", "OPTIONS ", "PATCH ", "CONNECT ", "TRACE ",
-}
+var (
+	httpMethods = [][]byte{
+		[]byte("GET "), []byte("POST "), []byte("PUT "), []byte("HEAD "),
+		[]byte("DELETE "), []byte("OPTIONS "), []byte("PATCH "),
+		[]byte("CONNECT "), []byte("TRACE "),
+	}
+	hostHeader = []byte("host:")
+	crlf       = []byte("\r\n")
+)
 
 func httpPrefix(buf []byte) (isHTTP, maybe bool) {
 	for _, m := range httpMethods {
-		if len(buf) >= len(m) && strings.HasPrefix(string(buf[:len(m)]), m) {
-			return true, true
+		if len(buf) >= len(m) {
+			if bytes.HasPrefix(buf, m) {
+				return true, true
+			}
+			continue
 		}
-		if len(buf) < len(m) && strings.HasPrefix(m, string(buf)) {
+		if bytes.HasPrefix(m, buf) {
 			return false, true
 		}
 	}
@@ -229,10 +238,16 @@ func httpPrefix(buf []byte) (isHTTP, maybe bool) {
 }
 
 func parseHTTPHost(head []byte) string {
-	lines := strings.Split(string(head), "\r\n")
-	for _, line := range lines[1:] {
-		if len(line) >= 5 && strings.EqualFold(line[:5], "host:") {
-			return sanitizeHost(strings.TrimSpace(line[5:]))
+	for len(head) > 0 {
+		idx := bytes.Index(head, crlf)
+		var line []byte
+		if idx < 0 {
+			line, head = head, nil
+		} else {
+			line, head = head[:idx], head[idx+len(crlf):]
+		}
+		if len(line) >= len(hostHeader) && bytes.EqualFold(line[:len(hostHeader)], hostHeader) {
+			return sanitizeHost(string(bytes.TrimSpace(line[len(hostHeader):])))
 		}
 	}
 	return ""
@@ -245,8 +260,12 @@ func sanitizeHost(h string) string {
 	if h == "" {
 		return ""
 	}
-	if host, _, err := net.SplitHostPort(h); err == nil {
-		h = host
+	// SplitHostPort allocates an error for the common "no port" case, so
+	// only call it when a port separator is actually present.
+	if strings.Contains(h, ":") {
+		if host, _, err := net.SplitHostPort(h); err == nil {
+			h = host
+		}
 	}
 	h = strings.TrimPrefix(h, "[")
 	h = strings.TrimSuffix(h, "]")

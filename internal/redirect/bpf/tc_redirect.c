@@ -60,6 +60,7 @@ struct flow_value {
 	// the SOCKS5/WG dial succeeds. The eBPF programs never touch them.
 	__u8 upstream[32];
 	__u8 domain[64];
+	__u8 group[32];
 };
 
 struct redirect_config {
