@@ -7,6 +7,11 @@
 
 log_level: info
 
+# Drop forwarded UDP to these destination ports on the intercept interface.
+# 443 forces QUIC/HTTP3 to fall back to TCP through the proxy. 0 = all UDP.
+# Traffic addressed to this host is never dropped.
+block_udp_ports: []
+
 admin:
   # Optional web UI and REST API. Empty listen disables it.
   listen: "127.0.0.1:9090"
@@ -49,8 +54,10 @@ upstreams:
       target: 9.9.9.9:443
 
 selection:
-  # weighted_random | round_robin | least_latency
+  # weighted_random | round_robin | least_latency | sticky
   strategy: weighted_random
+  # sticky: keep one client on the same upstream for this long
+  sticky_ttl: 10m
   # Retries across other upstreams when a dial fails:
   max_attempts: 3
   # Use unhealthy upstreams when every endpoint is down:

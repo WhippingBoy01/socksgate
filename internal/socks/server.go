@@ -15,9 +15,10 @@ import (
 
 // Dialer opens a connection to a target through the upstream chain.
 type Dialer interface {
-	// originalIP is the destination from the intercepted packet. Upstreams
-	// that resolve names remotely use host; local tunnels use originalIP.
-	DialContext(ctx context.Context, host string, port uint16, originalIP net.IP) (net.Conn, string, error)
+	// originalIP is the destination from the intercepted packet and clientIP
+	// is the peer that sent it. Upstreams that resolve names remotely use
+	// host; local tunnels use originalIP; sticky selection uses clientIP.
+	DialContext(ctx context.Context, host string, port uint16, originalIP, clientIP net.IP) (net.Conn, string, error)
 }
 
 // DestinationResolver maps an intercepted connection back to its original
@@ -186,7 +187,11 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 		"destination", dst.String(),
 		"target", target)
 
-	upstreamConn, upstreamName, err := s.cfg.Dialer.DialContext(ctx, host, port, dst.IP)
+	var clientIP net.IP
+	if tcp, ok := client.RemoteAddr().(*net.TCPAddr); ok {
+		clientIP = tcp.IP
+	}
+	upstreamConn, upstreamName, err := s.cfg.Dialer.DialContext(ctx, host, port, dst.IP, clientIP)
 	if err != nil {
 		s.cfg.Metrics.UpstreamFailures.Add(1)
 		s.cfg.Logger.Warn("upstream dial failed", "target", target, "error", err)

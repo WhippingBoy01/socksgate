@@ -154,6 +154,7 @@ func (r *Runtime) Status() admin.Status {
 				RedirectedPackets: counters.RedirectedPackets,
 				EgressPackets:     counters.EgressPackets,
 				NewFlows:          counters.NewFlows,
+				UDPDropped:        counters.UDPDropped,
 			}
 		}
 	}

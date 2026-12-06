@@ -49,6 +49,7 @@ func TestTCDataPath(t *testing.T) {
 		Interface:     "lo",
 		InterceptIP:   interceptIP,
 		InterceptPort: interceptPort,
+		BlockUDPPorts: []uint16{443},
 		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
 	}, interceptIP); err != nil {
 		t.Fatal(err)
@@ -142,6 +143,26 @@ func TestTCDataPath(t *testing.T) {
 	}
 	if got, _, err := r.Flows(10, FlowFilter{Dest: net.ParseIP("10.0.0.1")}); err != nil || len(got) != 0 {
 		t.Fatalf("destination filter should not match: %v %v", got, err)
+	}
+
+	// Forwarded UDP to a blocked port is dropped, other UDP is not, and
+	// traffic to the host itself is never dropped.
+	if ret, _, err := ingress.Test(buildUDPPacket(clientIP, 4444, targetIP, 443)); err != nil || ret != 2 {
+		t.Fatalf("UDP/443: ret=%d err=%v, want TC_ACT_SHOT", ret, err)
+	}
+	if ret, _, err := ingress.Test(buildUDPPacket(clientIP, 4444, targetIP, 53)); err != nil || ret != 0 {
+		t.Fatalf("UDP/53: ret=%d err=%v, want TC_ACT_OK", ret, err)
+	}
+	if ret, _, err := ingress.Test(buildUDPPacket(clientIP, 4444, interceptIP, 443)); err != nil || ret != 0 {
+		t.Fatalf("local UDP/443: ret=%d err=%v, want TC_ACT_OK", ret, err)
+	}
+	rs := &Redirector{flow: flow, stats: coll.Maps[mapStats]}
+	st, err := rs.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.UDPDropped != 1 {
+		t.Errorf("UDP dropped counter = %d, want 1", st.UDPDropped)
 	}
 
 	egress := coll.Programs[progEgress]
@@ -269,4 +290,25 @@ func checksum(b []byte) uint16 {
 		sum = (sum >> 16) + (sum & 0xffff)
 	}
 	return ^uint16(sum)
+}
+
+func buildUDPPacket(srcIP net.IP, srcPort uint16, dstIP net.IP, dstPort uint16) []byte {
+	const ipLen, udpLen = 20, 8
+	pkt := make([]byte, 14+ipLen+udpLen)
+	binary.BigEndian.PutUint16(pkt[12:14], 0x0800)
+
+	ip := pkt[14 : 14+ipLen]
+	ip[0] = 0x45
+	binary.BigEndian.PutUint16(ip[2:4], ipLen+udpLen)
+	ip[8] = 64
+	ip[9] = 17 // UDP
+	copy(ip[12:16], srcIP.To4())
+	copy(ip[16:20], dstIP.To4())
+	binary.BigEndian.PutUint16(ip[10:12], checksum(ip))
+
+	udp := pkt[14+ipLen:]
+	binary.BigEndian.PutUint16(udp[0:2], srcPort)
+	binary.BigEndian.PutUint16(udp[2:4], dstPort)
+	binary.BigEndian.PutUint16(udp[4:6], udpLen)
+	return pkt
 }

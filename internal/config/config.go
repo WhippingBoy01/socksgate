@@ -41,13 +41,16 @@ func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(),
 
 // Config is the top level configuration document.
 type Config struct {
-	LogLevel  string           `yaml:"log_level"`
-	Admin     AdminConfig      `yaml:"admin"`
-	Sniff     SniffConfig      `yaml:"sniff"`
-	Upstreams []UpstreamConfig `yaml:"upstreams"`
-	Selection SelectionConfig  `yaml:"selection"`
-	Health    HealthConfig     `yaml:"health"`
-	Relay     RelayConfig      `yaml:"relay"`
+	LogLevel string      `yaml:"log_level"`
+	Admin    AdminConfig `yaml:"admin"`
+	// BlockUDPPorts drops forwarded UDP to these destination ports on the
+	// intercept interface (e.g. 443 to force QUIC onto TCP). Port 0 = all.
+	BlockUDPPorts []uint16         `yaml:"block_udp_ports"`
+	Sniff         SniffConfig      `yaml:"sniff"`
+	Upstreams     []UpstreamConfig `yaml:"upstreams"`
+	Selection     SelectionConfig  `yaml:"selection"`
+	Health        HealthConfig     `yaml:"health"`
+	Relay         RelayConfig      `yaml:"relay"`
 }
 
 // AdminConfig controls the optional HTTP API and web UI.
@@ -105,9 +108,10 @@ type HealthConfig struct {
 
 // SelectionConfig controls how an upstream is chosen.
 type SelectionConfig struct {
-	Strategy       string `yaml:"strategy"` // weighted_random, round_robin, least_latency
-	MaxAttempts    int    `yaml:"max_attempts"`
-	AllowUnhealthy bool   `yaml:"allow_unhealthy"`
+	Strategy       string   `yaml:"strategy"` // weighted_random, round_robin, least_latency, sticky
+	MaxAttempts    int      `yaml:"max_attempts"`
+	AllowUnhealthy bool     `yaml:"allow_unhealthy"`
+	StickyTTL      Duration `yaml:"sticky_ttl"`
 }
 
 // RelayConfig controls connection handling.
@@ -128,6 +132,7 @@ func Default() Config {
 		Selection: SelectionConfig{
 			Strategy:    "weighted_random",
 			MaxAttempts: 3,
+			StickyTTL:   Duration(10 * time.Minute),
 		},
 		Health: HealthConfig{
 			Interval:         Duration(15 * time.Second),
@@ -231,9 +236,12 @@ func (c *Config) Validate() error {
 	}
 
 	switch c.Selection.Strategy {
-	case "weighted_random", "round_robin", "least_latency":
+	case "weighted_random", "round_robin", "least_latency", "sticky":
 	default:
-		return fmt.Errorf("selection.strategy %q is not one of weighted_random/round_robin/least_latency", c.Selection.Strategy)
+		return fmt.Errorf("selection.strategy %q is not one of weighted_random/round_robin/least_latency/sticky", c.Selection.Strategy)
+	}
+	if c.Selection.Strategy == "sticky" && c.Selection.StickyTTL.Std() <= 0 {
+		return fmt.Errorf("selection.sticky_ttl must be positive when using the sticky strategy")
 	}
 	if c.Selection.MaxAttempts < 1 {
 		return fmt.Errorf("selection.max_attempts must be at least 1")

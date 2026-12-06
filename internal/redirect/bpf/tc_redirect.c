@@ -18,6 +18,7 @@
 #include <linux/ip.h>
 #include <linux/pkt_cls.h>
 #include <linux/tcp.h>
+#include <linux/udp.h>
 #include <stddef.h>
 
 #ifndef IP_FRAG_MASK
@@ -71,6 +72,7 @@ enum stat_idx {
 	STAT_REDIRECTED_PKTS,
 	STAT_EGRESS_PKTS,
 	STAT_NEW_FLOWS,
+	STAT_UDP_DROPPED,
 	STAT_MAX,
 };
 
@@ -94,6 +96,14 @@ struct {
 	__type(key, __u32);
 	__type(value, __u8);
 } local_ip_map SEC(".maps");
+
+// Destination ports of forwarded UDP packets to drop. Port 0 means "all".
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 64);
+	__type(key, __u16);
+	__type(value, __u8);
+} udp_block_map SEC(".maps");
 
 struct {
 	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
@@ -150,8 +160,6 @@ static __always_inline int parse_ip(struct __sk_buff *skb, struct packet *p)
 	p->ip = (void *)(p->eth + 1);
 	if ((void *)(p->ip + 1) > data_end)
 		return -1;
-	if (p->ip->protocol != IPPROTO_TCP)
-		return -1;
 	if (p->ip->frag_off & bpf_htons(IP_FRAG_MASK))
 		return -1;
 
@@ -172,6 +180,31 @@ static __always_inline int parse_tcp(struct __sk_buff *skb, struct packet *p)
 	if ((void *)(p->tcp + 1) > data_end)
 		return -1;
 	return 0;
+}
+
+// Drops forwarded UDP to configured ports (e.g. 443 to force QUIC onto TCP).
+// Traffic addressed to this host is never touched.
+static __always_inline int handle_udp(struct __sk_buff *skb, struct packet *p)
+{
+	void *data_end = (void *)(long)skb->data_end;
+	struct udphdr *udp;
+	__u32 daddr = p->ip->daddr;
+	__u16 dport, any = 0;
+
+	if (bpf_map_lookup_elem(&local_ip_map, &daddr))
+		return TC_ACT_OK;
+
+	udp = (void *)(long)skb->data + p->l4_off;
+	if ((void *)(udp + 1) > data_end)
+		return TC_ACT_OK;
+
+	dport = udp->dest;
+	if (bpf_map_lookup_elem(&udp_block_map, &dport) ||
+	    bpf_map_lookup_elem(&udp_block_map, &any)) {
+		stat_inc(STAT_UDP_DROPPED);
+		return TC_ACT_SHOT;
+	}
+	return TC_ACT_OK;
 }
 
 // Incrementally fix IP and TCP checksums for a 4 byte address change.
@@ -209,6 +242,11 @@ int tc_ingress(struct __sk_buff *skb)
 		return TC_ACT_OK;
 
 	stat_inc(STAT_INGRESS_PKTS);
+
+	if (p.ip->protocol == IPPROTO_UDP)
+		return handle_udp(skb, &p);
+	if (p.ip->protocol != IPPROTO_TCP)
+		return TC_ACT_OK;
 
 	cfg = bpf_map_lookup_elem(&cfg_map, &zero);
 	if (!cfg)
@@ -288,6 +326,9 @@ int tc_egress(struct __sk_buff *skb)
 	__u32 l3_csum_off, l4_csum_off;
 
 	if (parse_ip(skb, &p))
+		return TC_ACT_OK;
+
+	if (p.ip->protocol != IPPROTO_TCP)
 		return TC_ACT_OK;
 
 	cfg = bpf_map_lookup_elem(&cfg_map, &zero);

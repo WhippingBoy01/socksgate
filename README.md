@@ -210,12 +210,28 @@ the TCX programs. The TCP sockets inside the tunnel use the WireGuard
 interface address, not the intercept address, so there is no loop even with
 several tunnels.
 
+### UDP blocking
+
+`block_udp_ports` drops forwarded UDP to the listed destination ports on the
+intercept interface:
+
+```yaml
+block_udp_ports: [443]   # force QUIC/HTTP3 onto TCP through the proxy
+```
+
+`0` blocks all forwarded UDP. Traffic addressed to the host itself, the
+proxy's own WireGuard encapsulation and host-originated DNS are not affected.
+This is useful to prevent QUIC from bypassing the TCP-only proxy and leaking
+the client's real IP.
+
 ### Selection, failover and load balancing
 
 - `weight` (default 1) controls the share in `weighted_random`.
 - `priority` (default 0) is a failover tier: lower values are used first, and
   higher tiers are only considered when all lower tiers are unhealthy.
-- `strategy`: `weighted_random`, `round_robin` or `least_latency`.
+- `strategy`: `weighted_random`, `round_robin`, `least_latency` or `sticky`.
+  Sticky pins a client IP to one upstream for `sticky_ttl` (default 10
+  minutes), which keeps a session on one exit IP.
 - `max_attempts` retries a failed connection on other upstreams.
 - Health checks run per upstream with hysteresis (`fail_threshold` /
   `success_threshold`), an EWMA latency and a short cooldown after a failed
@@ -422,6 +438,8 @@ go test ./internal/sniff -run '^$' -fuzz FuzzParse -fuzztime 60s
 - IP fragments after the first fragment are not rewritten; they are passed
   through. Normal TCP traffic avoids fragmentation via MSS.
 - One intercept interface per process.
+- UDP is not proxied. It can only be blocked (see below) so clients fall back
+  to TCP.
 - Little-endian Linux only: the embedded eBPF object is `bpfel`.
 - TLS is not terminated; only the ClientHello SNI is parsed. Protocols without
   a recoverable name fall back to the destination IP.

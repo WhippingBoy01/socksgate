@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Sticky upstream selection (`selection.strategy: sticky`, `sticky_ttl`).
+- Optional eBPF UDP blocking (`block_udp_ports`, e.g. 443 to force QUIC onto
+  TCP).
 - Concurrent-connection cap derived from memory and `RLIMIT_NOFILE`.
 - Hardened systemd unit (`deploy/socksgate.service`) using ambient capabilities.
 - Release workflow with checksums, CycloneDX SBOM and build provenance.

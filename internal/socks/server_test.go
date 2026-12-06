@@ -128,7 +128,7 @@ func (d *fakeDialer) RecordBytes(_ string, up, down int64) {
 	}
 }
 
-func (d *fakeDialer) DialContext(ctx context.Context, host string, port uint16, _ net.IP) (net.Conn, string, error) {
+func (d *fakeDialer) DialContext(ctx context.Context, host string, port uint16, _, _ net.IP) (net.Conn, string, error) {
 	if d.calls != nil {
 		d.calls <- net.JoinHostPort(host, strconv.Itoa(int(port)))
 	}

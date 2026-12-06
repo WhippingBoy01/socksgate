@@ -254,7 +254,8 @@ func dumpDebug(r *redirect.Redirector, logger *slog.Logger) {
 			"ingress_packets", st.IngressPackets,
 			"redirected_packets", st.RedirectedPackets,
 			"egress_packets", st.EgressPackets,
-			"new_flows", st.NewFlows)
+			"new_flows", st.NewFlows,
+			"udp_dropped", st.UDPDropped)
 	}
 
 	flows, truncated, err := r.Flows(256, redirect.FlowFilter{})

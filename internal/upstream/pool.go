@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -17,6 +18,14 @@ type Options struct {
 	MaxAttempts    int
 	AllowUnhealthy bool
 	DialTimeout    time.Duration
+	// StickyTTL is how long a client stays on one upstream with the sticky
+	// strategy (default 10 minutes).
+	StickyTTL time.Duration
+}
+
+type stickyEntry struct {
+	endpoint *Endpoint
+	expires  time.Time
 }
 
 // Pool selects among a set of upstream endpoints.
@@ -24,6 +33,9 @@ type Pool struct {
 	endpoints []*Endpoint
 	opts      Options
 	rr        atomic.Uint64
+
+	mu     sync.Mutex
+	sticky map[string]stickyEntry
 }
 
 // NewPool creates a pool. The endpoints' health state is shared with the
@@ -31,6 +43,9 @@ type Pool struct {
 func NewPool(endpoints []*Endpoint, opts Options) *Pool {
 	if opts.MaxAttempts < 1 {
 		opts.MaxAttempts = 1
+	}
+	if opts.StickyTTL <= 0 {
+		opts.StickyTTL = 10 * time.Minute
 	}
 	return &Pool{endpoints: endpoints, opts: opts}
 }
@@ -101,7 +116,7 @@ func (p *Pool) candidates(exclude map[*Endpoint]struct{}) []*Endpoint {
 
 const unknownLatency = 100 * time.Millisecond
 
-func (p *Pool) pick(exclude map[*Endpoint]struct{}) *Endpoint {
+func (p *Pool) pick(exclude map[*Endpoint]struct{}, clientKey string) *Endpoint {
 	list := p.candidates(exclude)
 	if len(list) == 0 {
 		return nil
@@ -120,22 +135,74 @@ func (p *Pool) pick(exclude map[*Endpoint]struct{}) *Endpoint {
 			}
 		}
 		return best
+	case "sticky":
+		return p.pickSticky(list, clientKey)
 	default: // weighted_random
-		total := 0
-		for _, ep := range list {
-			total += ep.Weight
+		return weightedPick(list)
+	}
+}
+
+func weightedPick(list []*Endpoint) *Endpoint {
+	total := 0
+	for _, ep := range list {
+		total += ep.Weight
+	}
+	if total <= 0 {
+		return list[rand.IntN(len(list))]
+	}
+	n := rand.IntN(total)
+	for _, ep := range list {
+		n -= ep.Weight
+		if n < 0 {
+			return ep
 		}
-		if total <= 0 {
-			return list[rand.IntN(len(list))]
-		}
-		n := rand.IntN(total)
+	}
+	return list[len(list)-1]
+}
+
+// pickSticky keeps a client on the same upstream for StickyTTL, as long as
+// that upstream is still a candidate.
+func (p *Pool) pickSticky(list []*Endpoint, key string) *Endpoint {
+	if key == "" {
+		return weightedPick(list)
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	now := time.Now()
+	if e, ok := p.sticky[key]; ok && now.Before(e.expires) {
 		for _, ep := range list {
-			n -= ep.Weight
-			if n < 0 {
+			if ep == e.endpoint {
 				return ep
 			}
 		}
-		return list[len(list)-1]
+	}
+
+	ep := weightedPick(list)
+	if p.sticky == nil {
+		p.sticky = make(map[string]stickyEntry)
+	}
+	p.sticky[key] = stickyEntry{endpoint: ep, expires: now.Add(p.opts.StickyTTL)}
+	p.pruneStickyLocked(now)
+	return ep
+}
+
+func (p *Pool) pruneStickyLocked(now time.Time) {
+	const maxEntries = 65536
+	if len(p.sticky) <= maxEntries {
+		return
+	}
+	for k, e := range p.sticky {
+		if !now.Before(e.expires) {
+			delete(p.sticky, k)
+		}
+	}
+	for k := range p.sticky {
+		if len(p.sticky) <= maxEntries/2 {
+			break
+		}
+		delete(p.sticky, k)
 	}
 }
 
@@ -170,15 +237,19 @@ func (p *Pool) RecordBytes(upstreamName string, up, down int64) {
 // retrying other endpoints on failure. It returns the chosen upstream name.
 // originalIP is the destination from the intercepted packet; WireGuard
 // endpoints dial it directly instead of resolving host locally.
-func (p *Pool) DialContext(ctx context.Context, host string, port uint16, originalIP net.IP) (net.Conn, string, error) {
+func (p *Pool) DialContext(ctx context.Context, host string, port uint16, originalIP, clientIP net.IP) (net.Conn, string, error) {
 	if len(p.endpoints) == 0 {
 		return nil, "", errors.New("no upstream proxies configured")
 	}
 
+	clientKey := ""
+	if clientIP != nil {
+		clientKey = clientIP.String()
+	}
 	tried := make(map[*Endpoint]struct{}, p.opts.MaxAttempts)
 	var errs []string
 	for range p.opts.MaxAttempts {
-		ep := p.pick(tried)
+		ep := p.pick(tried, clientKey)
 		if ep == nil {
 			break
 		}

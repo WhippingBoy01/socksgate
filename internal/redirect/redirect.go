@@ -28,10 +28,11 @@ import (
 var objectELF []byte
 
 const (
-	mapFlow    = "flow_map"
-	mapConfig  = "cfg_map"
-	mapLocalIP = "local_ip_map"
-	mapStats   = "stats_map"
+	mapFlow     = "flow_map"
+	mapConfig   = "cfg_map"
+	mapLocalIP  = "local_ip_map"
+	mapUDPBlock = "udp_block_map"
+	mapStats    = "stats_map"
 
 	progIngress = "tc_ingress"
 	progEgress  = "tc_egress"
@@ -53,7 +54,8 @@ const (
 	statRedirected = 1
 	statEgress     = 2
 	statNewFlows   = 3
-	statMax        = 4
+	statUDPDropped = 4
+	statMax        = 5
 )
 
 // Config describes where intercepted traffic should be delivered.
@@ -68,6 +70,9 @@ type Config struct {
 	InterceptPort uint16
 	// MaxFlows overrides the flow table size (default 262144).
 	MaxFlows uint32
+	// BlockUDPPorts drops forwarded UDP to these destination ports. Port 0
+	// blocks all forwarded UDP.
+	BlockUDPPorts []uint16
 	// LocalIPs are all IPv4 addresses configured on this host. Traffic to
 	// them is never intercepted. InterceptIP is added automatically.
 	LocalIPs []net.IP
@@ -79,6 +84,7 @@ type Stats struct {
 	RedirectedPackets uint64
 	EgressPackets     uint64
 	NewFlows          uint64
+	UDPDropped        uint64
 }
 
 // Redirector owns the loaded eBPF collection and its TCX links.
@@ -210,6 +216,20 @@ func configureMaps(coll *ebpf.Collection, cfg Config, ip4 net.IP) error {
 	}
 	if err := addLocal(ip4); err != nil {
 		return fmt.Errorf("populate local_ip_map: %w", err)
+	}
+
+	if len(cfg.BlockUDPPorts) > 0 {
+		udpMap := coll.Maps[mapUDPBlock]
+		if udpMap == nil {
+			return errors.New("eBPF object is missing udp_block_map")
+		}
+		for _, port := range cfg.BlockUDPPorts {
+			var key [2]byte
+			binary.BigEndian.PutUint16(key[:], port)
+			if err := udpMap.Put(key[:], []byte{1}); err != nil {
+				return fmt.Errorf("populate udp_block_map: %w", err)
+			}
+		}
 	}
 
 	return nil
@@ -413,6 +433,9 @@ func (r *Redirector) Stats() (Stats, error) {
 		return Stats{}, err
 	}
 	if s.NewFlows, err = read(statNewFlows); err != nil {
+		return Stats{}, err
+	}
+	if s.UDPDropped, err = read(statUDPDropped); err != nil {
 		return Stats{}, err
 	}
 	return s, nil

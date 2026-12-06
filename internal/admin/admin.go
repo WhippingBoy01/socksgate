@@ -70,6 +70,7 @@ type EBPFStats struct {
 	RedirectedPackets uint64 `json:"redirected_packets"`
 	EgressPackets     uint64 `json:"egress_packets"`
 	NewFlows          uint64 `json:"new_flows"`
+	UDPDropped        uint64 `json:"udp_dropped"`
 }
 
 // ConfigDocument is the YAML configuration with secrets redacted.
@@ -441,6 +442,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"ingress\"} %d\n", e.IngressPackets)
 		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"redirected\"} %d\n", e.RedirectedPackets)
 		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"egress\"} %d\n", e.EgressPackets)
+		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"udp_dropped\"} %d\n", e.UDPDropped)
 		b.WriteString("# HELP socksgate_ebpf_new_flows_total Flows installed in the redirect table.\n# TYPE socksgate_ebpf_new_flows_total counter\n")
 		fmt.Fprintf(&b, "socksgate_ebpf_new_flows_total %d\n", e.NewFlows)
 	}

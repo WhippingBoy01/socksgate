@@ -241,6 +241,7 @@ components:
         redirected_packets: {type: integer}
         egress_packets: {type: integer}
         new_flows: {type: integer}
+        udp_dropped: {type: integer}
     Flow:
       type: object
       properties:

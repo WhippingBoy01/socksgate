@@ -35,10 +35,10 @@ func (s *Switcher) RecordBytes(upstreamName string, up, down int64) {
 }
 
 // DialContext implements the dialer used by the proxy listener.
-func (s *Switcher) DialContext(ctx context.Context, host string, port uint16, originalIP net.IP) (net.Conn, string, error) {
+func (s *Switcher) DialContext(ctx context.Context, host string, port uint16, originalIP, clientIP net.IP) (net.Conn, string, error) {
 	pool := s.cur.Load()
 	if pool == nil {
 		return nil, "", errors.New("no upstream pool configured")
 	}
-	return pool.DialContext(ctx, host, port, originalIP)
+	return pool.DialContext(ctx, host, port, originalIP, clientIP)
 }

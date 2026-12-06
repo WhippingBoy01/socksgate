@@ -26,7 +26,7 @@ func TestObjectSpec(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{mapFlow, mapConfig, mapLocalIP, mapStats} {
+	for _, name := range []string{mapFlow, mapConfig, mapLocalIP, mapUDPBlock, mapStats} {
 		if spec.Maps[name] == nil {
 			t.Errorf("map %q missing", name)
 		}
