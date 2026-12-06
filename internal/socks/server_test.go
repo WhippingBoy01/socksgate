@@ -78,8 +78,9 @@ func TestServerSniffedHostIsUsed(t *testing.T) {
 		staticResolver: staticResolver{addr: "93.184.216.34:443"},
 		annotated:      make(chan struct{}, 1),
 	}
+	dialer := &fakeDialer{addr: echo, calls: calls}
 	addr, _ := startServer(t, Config{
-		Dialer:   &fakeDialer{addr: echo, calls: calls},
+		Dialer:   dialer,
 		Resolver: resolver,
 		Sniff:    &sniff.Options{Timeout: time.Second, MaxBytes: 4096},
 		Metrics:  NewMetrics(),
