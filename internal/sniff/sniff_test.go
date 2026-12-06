@@ -70,6 +70,30 @@ func TestUnknownProtocol(t *testing.T) {
 	}
 }
 
+func TestSanitizeHost(t *testing.T) {
+	valid := map[string]string{
+		"example.com":          "example.com",
+		"Example.COM.":         "Example.COM",
+		"sub-domain.example":   "sub-domain.example",
+		"93.184.216.34":        "93.184.216.34",
+		"example.com:8443":     "example.com",
+		"host_with_underscore": "host_with_underscore",
+	}
+	for in, want := range valid {
+		if got := sanitizeHost(in); got != want {
+			t.Errorf("sanitizeHost(%q) = %q, want %q", in, got, want)
+		}
+	}
+	invalid := []string{
+		"", "   ", "evil host", "evil\x00host", "a/b", "a@b", "..", "[2001:db8::1]:443",
+	}
+	for _, in := range invalid {
+		if got := sanitizeHost(in); got != "" {
+			t.Errorf("sanitizeHost(%q) = %q, want empty", in, got)
+		}
+	}
+}
+
 func TestNoDataTimeout(t *testing.T) {
 	server, client := net.Pipe()
 	t.Cleanup(func() { client.Close(); server.Close() })

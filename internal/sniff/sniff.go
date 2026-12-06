@@ -254,8 +254,18 @@ func sanitizeHost(h string) string {
 	if h == "" || len(h) > 255 {
 		return ""
 	}
+	if strings.HasPrefix(h, ".") || strings.HasSuffix(h, ".") || strings.Contains(h, "..") {
+		return ""
+	}
+	// Only well-formed DNS names / IP literals. This keeps crafted SNI or
+	// Host values from smuggling anything unexpected into the SOCKS5 request.
 	for _, r := range h {
-		if r <= ' ' || r == 0x7f {
+		switch {
+		case r >= 'a' && r <= 'z':
+		case r >= 'A' && r <= 'Z':
+		case r >= '0' && r <= '9':
+		case r == '-', r == '.', r == '_':
+		default:
 			return ""
 		}
 	}
