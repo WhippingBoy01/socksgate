@@ -19,6 +19,9 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - Clamp the `GOMEMLIMIT` conversion and guard the byte counter conversion
   flagged by gosec.
+- WireGuard upstreams dial the intercepted destination IP; sniffed host names
+  are only sent to SOCKS5 providers. This removes a local DNS lookup (and
+  spoofing vector) from the sniff path.
 
 ## [0.2.0] - 2026-12-06
 

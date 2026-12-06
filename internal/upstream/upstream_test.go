@@ -30,6 +30,22 @@ func TestNewEndpoint(t *testing.T) {
 	}
 }
 
+func TestDialHost(t *testing.T) {
+	wg := &Endpoint{Kind: KindWireGuard}
+	proxy := &Endpoint{Kind: KindSOCKS5}
+	ip := net.ParseIP("93.184.216.34")
+
+	if got := dialHost(wg, "example.com", ip); got != "93.184.216.34" {
+		t.Errorf("wireguard host = %q, want the original IP", got)
+	}
+	if got := dialHost(wg, "example.com", nil); got != "example.com" {
+		t.Errorf("wireguard host without original IP = %q", got)
+	}
+	if got := dialHost(proxy, "example.com", ip); got != "example.com" {
+		t.Errorf("socks5 host = %q, want the sniffed name", got)
+	}
+}
+
 func TestRecordBytes(t *testing.T) {
 	ep := &Endpoint{Name: "x", healthy: true}
 	ep.RecordBytes(100, 200)

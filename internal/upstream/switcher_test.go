@@ -13,7 +13,7 @@ func TestSwitcher(t *testing.T) {
 	if s.Pool() != b {
 		t.Fatal("swapped pool not returned")
 	}
-	if _, _, err := s.DialContext(t.Context(), "127.0.0.1", 1); err == nil {
+	if _, _, err := s.DialContext(t.Context(), "127.0.0.1", 1, nil); err == nil {
 		t.Fatal("expected dial to fail with an empty pool")
 	}
 }

@@ -139,6 +139,16 @@ func (p *Pool) pick(exclude map[*Endpoint]struct{}) *Endpoint {
 	}
 }
 
+// dialHost picks the name used for the actual connection. SOCKS5 providers
+// resolve host themselves; WireGuard is a local interface, so it must use the
+// already-known destination IP (never a local DNS lookup of a sniffed name).
+func dialHost(ep *Endpoint, host string, originalIP net.IP) string {
+	if ep.Kind == KindWireGuard && originalIP != nil {
+		return originalIP.String()
+	}
+	return host
+}
+
 func latencyOr(ep *Endpoint) time.Duration {
 	if l := ep.Latency(); l > 0 {
 		return l
@@ -158,7 +168,9 @@ func (p *Pool) RecordBytes(upstreamName string, up, down int64) {
 
 // DialContext connects to host:port through the best available upstream,
 // retrying other endpoints on failure. It returns the chosen upstream name.
-func (p *Pool) DialContext(ctx context.Context, host string, port uint16) (net.Conn, string, error) {
+// originalIP is the destination from the intercepted packet; WireGuard
+// endpoints dial it directly instead of resolving host locally.
+func (p *Pool) DialContext(ctx context.Context, host string, port uint16, originalIP net.IP) (net.Conn, string, error) {
 	if len(p.endpoints) == 0 {
 		return nil, "", errors.New("no upstream proxies configured")
 	}
@@ -172,7 +184,7 @@ func (p *Pool) DialContext(ctx context.Context, host string, port uint16) (net.C
 		}
 		tried[ep] = struct{}{}
 
-		conn, err := ep.DialContext(ctx, host, port, p.opts.DialTimeout)
+		conn, err := ep.DialContext(ctx, dialHost(ep, host, originalIP), port, p.opts.DialTimeout)
 		if err == nil {
 			ep.recordDial(true, nil)
 			return conn, ep.Name, nil

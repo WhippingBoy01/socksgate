@@ -71,9 +71,10 @@ Loop avoidance is a core design property:
    lookup fails, socksgate refuses to start instead of resolving lazily later.
    The upstream's own address is never looked up through the SOCKS chain again.
 4. **Target names are resolved upstream when sniffing is enabled.** With
-   `sniff.enabled`, SNI/`Host` is forwarded to the provider instead of being
-   resolved locally, so there is no local lookup that could point back into
-   the gateway.
+   `sniff.enabled`, SNI/`Host` is forwarded to SOCKS5 providers instead of
+   being resolved locally. WireGuard upstreams keep using the intercepted
+   destination IP, so the sniffed (client-controlled) name never triggers a
+   local DNS lookup.
 5. **Startup loop guard.** An upstream that points at socksgate's own
    listener (for example `socks5://127.0.0.1:1080` while intercepting on the
    same address/port) is rejected with an error.
@@ -410,9 +411,9 @@ docker run --rm --privileged --network none -v /tmp/redirect.test:/test \
   asymmetric setups; tune it if needed.
 - Upstream SOCKS5 providers must support domain-name CONNECT for the
   SNI/Host feature; otherwise disable `sniff` and use the IP.
-- WireGuard upstreams are interfaces, not name-resolving proxies: target host
-  names are resolved by the host resolver, which normally uses the DNS server
-  pushed through the tunnel.
+- The sniffed host name is a client-supplied hint. It is only used for SOCKS5
+  providers, which resolve it, so it can intentionally differ from the IP the
+  client connected to (CDN/vhosting). Disable `sniff` to always use the IP.
 
 ## Security notes
 
