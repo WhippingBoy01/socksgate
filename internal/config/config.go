@@ -133,6 +133,7 @@ func Default() Config {
 			Interval:         Duration(15 * time.Second),
 			Timeout:          Duration(5 * time.Second),
 			Probe:            "tcp",
+			Target:           "9.9.9.9:443",
 			FailThreshold:    3,
 			SuccessThreshold: 2,
 		},
@@ -305,7 +306,10 @@ func (h HealthConfig) Validate(owner string) error {
 	if h.SuccessThreshold < 1 {
 		return fmt.Errorf("%s: health.success_threshold must be at least 1", owner)
 	}
-	if h.Probe == "connect" && h.Target != "" {
+	if h.Probe == "connect" {
+		if h.Target == "" {
+			return fmt.Errorf("%s: health.target is required for the connect probe", owner)
+		}
 		if _, _, err := net.SplitHostPort(h.Target); err != nil {
 			return fmt.Errorf("%s: health.target %q must be host:port", owner, h.Target)
 		}

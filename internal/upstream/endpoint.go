@@ -26,9 +26,6 @@ const (
 	KindWireGuard = "wireguard"
 )
 
-// DefaultProbeTarget is used by the connect probe when no target is set.
-const DefaultProbeTarget = "1.1.1.1:443"
-
 // Endpoint is one upstream transport (SOCKS5 proxy or WireGuard interface)
 // and its runtime health state.
 type Endpoint struct {

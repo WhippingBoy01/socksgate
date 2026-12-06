@@ -241,9 +241,6 @@ func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec
 	endpoints := make([]*upstream.Endpoint, 0, len(cfg.Upstreams))
 	for _, u := range cfg.Upstreams {
 		h := cfg.HealthFor(u)
-		if h.Probe == "connect" && h.Target == "" {
-			h.Target = upstream.DefaultProbeTarget
-		}
 		opts := upstream.HealthOptions{
 			Enabled:          h.Enabled == nil || *h.Enabled,
 			Interval:         h.Interval.Std(),

@@ -74,13 +74,12 @@ func (p *Pool) checkOnce(ctx context.Context, ep *Endpoint, log *slog.Logger) {
 // Probe performs one health check according to the endpoint's configuration.
 func (e *Endpoint) Probe(ctx context.Context, timeout time.Duration) error {
 	if e.Kind == KindWireGuard {
-		target := e.Health.Target
-		if target == "" {
-			target = DefaultProbeTarget
+		if e.Health.Target == "" {
+			return fmt.Errorf("health target is required for wireguard probes")
 		}
-		host, port, err := splitHostPort(target)
+		host, port, err := splitHostPort(e.Health.Target)
 		if err != nil {
-			return fmt.Errorf("invalid health target %q: %w", target, err)
+			return fmt.Errorf("invalid health target %q: %w", e.Health.Target, err)
 		}
 		conn, err := e.DialContext(ctx, host, port, timeout)
 		if err != nil {
@@ -105,13 +104,12 @@ func (e *Endpoint) Probe(ctx context.Context, timeout time.Duration) error {
 		return conn.Close()
 
 	case "connect":
-		target := e.Health.Target
-		if target == "" {
-			target = DefaultProbeTarget
+		if e.Health.Target == "" {
+			return fmt.Errorf("health target is required for the connect probe")
 		}
-		host, port, err := splitHostPort(target)
+		host, port, err := splitHostPort(e.Health.Target)
 		if err != nil {
-			return fmt.Errorf("invalid health target %q: %w", target, err)
+			return fmt.Errorf("invalid health target %q: %w", e.Health.Target, err)
 		}
 		conn, err := e.DialContext(ctx, host, port, timeout)
 		if err != nil {

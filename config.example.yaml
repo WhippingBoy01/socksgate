@@ -46,7 +46,7 @@ upstreams:
     priority: 1 # standby: only used when priority 0 upstreams are unavailable
     health:
       probe: connect
-      target: 1.1.1.1:443
+      target: 9.9.9.9:443
 
 selection:
   # weighted_random | round_robin | least_latency
@@ -61,7 +61,7 @@ health:
   timeout: 5s
   # tcp | socks5 | connect
   probe: tcp
-  # target: 1.1.1.1:443     # used by the connect probe (default 1.1.1.1:443)
+  # target: 9.9.9.9:443     # used by the connect probe (default 9.9.9.9:443)
   fail_threshold: 3
   success_threshold: 2
 

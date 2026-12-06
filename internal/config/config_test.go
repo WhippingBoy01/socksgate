@@ -23,6 +23,9 @@ func TestDefaults(t *testing.T) {
 	if cfg.Health.Interval.Std() != 15*time.Second || cfg.Health.Probe != "tcp" {
 		t.Errorf("health defaults = %+v", cfg.Health)
 	}
+	if cfg.Health.Target != "9.9.9.9:443" {
+		t.Errorf("health target default = %q", cfg.Health.Target)
+	}
 	if cfg.Sniff.Enabled || cfg.Sniff.MaxBytes != 4096 {
 		t.Errorf("sniff defaults = %+v", cfg.Sniff)
 	}

@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   headers for the GUI, docs and API.
 
 ### Changed
+- The default health probe target is now `9.9.9.9:443`, defined in the
+  configuration defaults instead of being hardcoded in the upstream package.
 - Raise the soft `RLIMIT_NOFILE` to the hard limit at startup.
 - Version can be injected at build time (`-X main.version`).
 - Build a static binary (`CGO_ENABLED=0`).

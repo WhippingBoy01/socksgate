@@ -150,7 +150,7 @@ upstreams:
     priority: 1
     health:
       probe: connect
-      target: 1.1.1.1:443
+      target: 9.9.9.9:443
 ```
 
 Validate without starting anything:
@@ -188,7 +188,7 @@ selection:
   strategy: weighted_random
 health:
   probe: connect
-  target: 1.1.1.1:443
+  target: 9.9.9.9:443
 ```
 
 The pool treats the tunnels like any other upstream: per-tunnel health
