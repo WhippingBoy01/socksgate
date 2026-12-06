@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
@@ -93,8 +94,9 @@ type Deps struct {
 
 // Server is the admin HTTP server.
 type Server struct {
-	deps Deps
-	mux  *http.ServeMux
+	deps    Deps
+	mux     *http.ServeMux
+	handler http.Handler
 }
 
 // New builds the admin handler.
@@ -112,24 +114,40 @@ func New(deps Deps) *Server {
 	s.mux.HandleFunc("/api/docs", s.handleDocs)
 	s.mux.HandleFunc("/metrics", s.auth(s.handleMetrics))
 	s.mux.HandleFunc("/", s.handleIndex)
+	s.handler = securityHeaders(s.mux)
 	return s
 }
 
+// securityHeaders applies conservative browser hardening headers.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
 // Handler returns the HTTP handler.
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return s.handler }
 
 // Serve runs the admin listener until ctx is cancelled.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	srv := &http.Server{
-		Handler:           s.mux,
+		Handler:           s.handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
 	go func() {
 		<-ctx.Done()
+		// A fresh context is intentional: request contexts are already
+		// cancelled while the server drains.
+		// #nosec G118 -- fresh context is required during shutdown.
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		srv.Shutdown(shutdownCtx)
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			slog.Debug("admin shutdown", "error", err)
+		}
 	}()
 	err := srv.Serve(ln)
 	if err == http.ErrServerClosed {
@@ -331,6 +349,9 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		return fmt.Errorf("content type must be application/json")
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()

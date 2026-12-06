@@ -217,3 +217,23 @@ func TestGUIAndDocs(t *testing.T) {
 		t.Fatal("GUI should be disabled")
 	}
 }
+
+func TestWriteRequiresJSONContentType(t *testing.T) {
+	h := New(Deps{Runtime: newFake()}).Handler()
+	req := httptest.NewRequest("PUT", "/api/v1/config", strings.NewReader(`{"yaml":"x"}`))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("code = %d, want 400 without a JSON content type", w.Code)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	h := New(Deps{Runtime: newFake()}).Handler()
+	w := do(t, h, "GET", "/healthz", "", "")
+	for _, name := range []string{"X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"} {
+		if w.Header().Get(name) == "" {
+			t.Errorf("missing %s header", name)
+		}
+	}
+}

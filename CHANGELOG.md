@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Fuzz test for the TLS SNI / HTTP Host parser.
+
+### Security
+- Refuse to expose the admin API without a token on non-loopback addresses.
+- Require `Content-Type: application/json` for API writes and add browser
+  hardening headers (`nosniff`, `X-Frame-Options`, `Referrer-Policy`).
+- Warn when the configuration file is readable by other users.
+- Bump `golang.org/x/sys` to 0.44.0 (GO-2026-5024).
+
+### Fixed
+- Clamp the `GOMEMLIMIT` conversion and guard the byte counter conversion
+  flagged by gosec.
+
 ## [0.2.0] - 2026-12-06
 
 ### Added

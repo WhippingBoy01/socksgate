@@ -42,7 +42,11 @@ func Apply() Info {
 	if os.Getenv("GOMEMLIMIT") == "" && info.MemoryBytes > 0 {
 		// Leave headroom for the kernel side (eBPF maps), the runtime and
 		// other processes in the same cgroup.
-		debug.SetMemoryLimit(int64(info.MemoryBytes) * 3 / 4)
+		limit := info.MemoryBytes / 4 * 3
+		if limit > math.MaxInt64 {
+			limit = math.MaxInt64
+		}
+		debug.SetMemoryLimit(int64(limit))
 	}
 	info.GOMEMLIMIT = debug.SetMemoryLimit(-1)
 	return info
@@ -124,7 +128,7 @@ func (i Info) Attrs() []any {
 
 func readFirst(paths ...string) (string, bool) {
 	for _, p := range paths {
-		if data, err := os.ReadFile(p); err == nil {
+		if data, err := os.ReadFile(p); err == nil { // #nosec G304 -- fixed /proc and cgroup paths
 			return strings.TrimSpace(string(data)), true
 		}
 	}

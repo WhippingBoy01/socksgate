@@ -24,7 +24,7 @@ import (
 
 // SecretPlaceholder replaces passwords in API responses. When a submitted
 // configuration still contains it, the running secret is restored.
-const SecretPlaceholder = "__SOCKSGATE_SECRET__"
+const SecretPlaceholder = "__SOCKSGATE_SECRET__" // #nosec G101 -- redaction marker, not a credential
 
 // Options configures a Runtime.
 type Options struct {

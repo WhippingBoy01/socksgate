@@ -31,7 +31,9 @@ func pipe(wg *sync.WaitGroup, dst, src net.Conn, idle time.Duration, counter *at
 
 	n, err := io.Copy(dst, r)
 	*total = n
-	counter.Add(uint64(n))
+	if n > 0 {
+		counter.Add(uint64(n))
+	}
 	if err != nil {
 		// Unblock the other direction; this also covers idle timeouts.
 		src.Close()

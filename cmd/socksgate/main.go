@@ -64,6 +64,11 @@ func run() int {
 	slog.SetDefault(logger)
 	logger.Info("resources detected", res.Attrs()...)
 
+	if st, err := os.Stat(*configPath); err == nil && st.Mode().Perm()&0o077 != 0 {
+		logger.Warn("config file is readable by other users and may contain upstream credentials",
+			"path", *configPath, "mode", fmt.Sprintf("%04o", st.Mode().Perm()))
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -167,7 +172,9 @@ func run() int {
 			return 1
 		}
 		if host, _, _ := net.SplitHostPort(cfg.Admin.Listen); cfg.Admin.Token == "" && !isLoopbackHost(host) {
-			logger.Warn("admin API is exposed without a token", "addr", cfg.Admin.Listen)
+			logger.Error("refusing to expose the admin API without a token",
+				"addr", cfg.Admin.Listen, "hint", "bind to 127.0.0.1 or set admin.token")
+			return 1
 		}
 		adm := admin.New(admin.Deps{
 			Runtime: runtime,

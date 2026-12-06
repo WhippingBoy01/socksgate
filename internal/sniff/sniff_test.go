@@ -130,3 +130,16 @@ func BenchmarkParseHTTPHost(b *testing.B) {
 		}
 	}
 }
+
+func FuzzParse(f *testing.F) {
+	f.Add([]byte("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"))
+	f.Add([]byte("SSH-2.0-OpenSSH_9.6\r\n"))
+	f.Add([]byte{0x16, 0x03, 0x01, 0x00})
+	f.Add(buildClientHello("example.com"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		host, _ := parse(data)
+		if len(host) > 255 {
+			t.Fatalf("host longer than 255 bytes: %d", len(host))
+		}
+	})
+}
