@@ -266,6 +266,7 @@ func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec
 			}
 		}
 		ep.Priority = u.Priority
+		ep.Group = u.Group
 		endpoints = append(endpoints, ep)
 	}
 

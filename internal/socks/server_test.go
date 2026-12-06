@@ -101,6 +101,9 @@ func TestServerSniffedHostIsUsed(t *testing.T) {
 		if got != "sniffed.example:443" {
 			t.Fatalf("dialed %q, want sniffed.example:443", got)
 		}
+		if !dialer.clientIP.IsLoopback() {
+			t.Fatalf("client IP = %v, want loopback", dialer.clientIP)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("dialer was not called")
 	}
@@ -117,9 +120,10 @@ func TestServerSniffedHostIsUsed(t *testing.T) {
 // ---- test helpers -------------------------------------------------------
 
 type fakeDialer struct {
-	addr  string
-	calls chan string
-	bytes chan [2]int64
+	addr     string
+	calls    chan string
+	bytes    chan [2]int64
+	clientIP net.IP
 }
 
 func (d *fakeDialer) RecordBytes(_ string, up, down int64) {
@@ -128,7 +132,8 @@ func (d *fakeDialer) RecordBytes(_ string, up, down int64) {
 	}
 }
 
-func (d *fakeDialer) DialContext(ctx context.Context, host string, port uint16, _, _ net.IP) (net.Conn, string, error) {
+func (d *fakeDialer) DialContext(ctx context.Context, host string, port uint16, _, clientIP net.IP) (net.Conn, string, error) {
+	d.clientIP = clientIP
 	if d.calls != nil {
 		d.calls <- net.JoinHostPort(host, strconv.Itoa(int(port)))
 	}

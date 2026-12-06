@@ -171,6 +171,37 @@ NetworkManager, ...). socksgate deliberately does not create interfaces or
 modify routes; it only pins its outgoing sockets to the interface, so the
 existing tunnel routing is used.
 
+### Routing by source, destination, domain or port
+
+Upstreams can be placed in groups (`group:`), and `routing` rules select a
+group per connection:
+
+```yaml
+upstreams:
+  - {name: residential, url: 'socks5://USER:PASS@provider:1080', group: youtube}
+  - {name: wireguard, type: wireguard, interface: wg0, group: default}
+
+routing:
+  - domains: [youtube.com, googlevideo.com]
+    group: youtube
+  - src: ["192.168.0.0/16"]
+    group: default
+routing_fallback_group: default
+```
+
+Rules are evaluated top to bottom and the first match wins. Within a rule the
+fields are ANDed; multiple values in one field are ORed:
+
+- `src` – client address (IP or CIDR)
+- `dst` – original destination (IP or CIDR)
+- `domains` – sniffed host name, label-suffix match (needs `sniff.enabled`)
+- `ports` – destination TCP port
+
+If no rule matches, all upstreams are candidates. If the matched group has no
+usable upstream, `routing_fallback_group` is tried, and finally all upstreams.
+Routing happens before health, priority, weight and sticky selection, so those
+still apply within the chosen group.
+
 ### Multiple WireGuard tunnels
 
 If your provider allows several devices or tunnels per account, each tunnel is

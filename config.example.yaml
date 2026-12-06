@@ -35,11 +35,13 @@ upstreams:
     url: socks5://USER:PASSWORD@provider.example.com:1080
     weight: 3
     priority: 0
+    group: youtube
 
   - name: datacenter-1
     url: socks5://USER:PASSWORD@proxy.example.net:1080
     weight: 1
     priority: 0
+    group: default
 
   # WireGuard upstream. The interface and its routes must be managed outside
   # socksgate: wg-quick, NetworkManager, ... socksgate only binds its outgoing
@@ -47,11 +49,23 @@ upstreams:
   - name: wireguard-se
     type: wireguard
     interface: wg0
+    group: default
     weight: 1
     priority: 1 # standby: only used when priority 0 upstreams are unavailable
     health:
       probe: connect
       target: 9.9.9.9:443
+
+routing:
+  # First matching rule wins. Fields in a rule are ANDed; values in a list
+  # are ORed. src = client IP/CIDR, dst = original destination, domains =
+  # sniffed SNI/Host, ports = destination TCP port.
+  - domains: [youtube.com, googlevideo.com, ytimg.com, ggpht.com, googleusercontent.com, gstatic.com, doubleclick.net]
+    group: youtube
+  - src: ["192.168.0.0/16"]
+    group: default
+# Used when a matched group has no usable upstream (empty = all upstreams):
+routing_fallback_group: default
 
 selection:
   # weighted_random | round_robin | least_latency | sticky

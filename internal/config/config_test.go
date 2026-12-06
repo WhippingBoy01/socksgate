@@ -103,3 +103,81 @@ func TestInvalidConfigs(t *testing.T) {
 		})
 	}
 }
+
+func TestRoutingConfig(t *testing.T) {
+	const doc = `
+upstreams:
+  - {name: yt, url: 'socks5://h:1', group: youtube}
+  - {name: wg, type: wireguard, interface: wg0, group: default}
+routing:
+  - {domains: [youtube.com, googlevideo.com], group: youtube}
+  - {src: [192.168.1.0/24], dst: [0.0.0.0/0], ports: [443], group: default}
+routing_fallback_group: default
+`
+	cfg, err := Load([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Routing) != 2 {
+		t.Fatalf("routing rules = %d, want 2", len(cfg.Routing))
+	}
+	if cfg.Upstreams[0].Group != "youtube" || cfg.Routing[0].Group != "youtube" {
+		t.Errorf("groups not parsed: %+v %+v", cfg.Upstreams[0], cfg.Routing[0])
+	}
+	if got := cfg.Routing[1].Src[0]; got != "192.168.1.0/24" {
+		t.Errorf("src = %q", got)
+	}
+	if cfg.RoutingFallbackGroup != "default" {
+		t.Errorf("fallback group = %q", cfg.RoutingFallbackGroup)
+	}
+}
+
+func TestRoutingInvalid(t *testing.T) {
+	const base = `
+upstreams:
+  - {name: a, url: 'socks5://h:1', group: g}
+`
+	tests := map[string]string{
+		"unknown group": base + "routing: [{domains: [x.com], group: nope}]",
+		"empty match":   base + "routing: [{group: g}]",
+		"missing group": base + "routing: [{domains: [x.com]}]",
+		"bad cidr":      base + "routing: [{src: [nope], group: g}]",
+		"ipv6 cidr":     base + "routing: [{dst: ['2001:db8::/32'], group: g}]",
+		"zero port":     base + "routing: [{ports: [0], group: g}]",
+		"bad fallback":  base + "routing_fallback_group: nope",
+	}
+	for name, doc := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Load([]byte(doc)); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
+
+func TestParseIPv4CIDR(t *testing.T) {
+	n, err := ParseIPv4CIDR("10.1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ones, bits := n.Mask.Size(); ones != 32 || bits != 32 {
+		t.Errorf("single host mask = %d/%d", ones, bits)
+	}
+	if !n.Contains([]byte{10, 1, 2, 3}) {
+		t.Error("single host does not contain its address")
+	}
+
+	n, err = ParseIPv4CIDR("10.0.0.0/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !n.Contains([]byte{10, 9, 8, 7}) {
+		t.Error("cidr does not contain address")
+	}
+
+	for _, bad := range []string{"", "nope", "2001:db8::1", "2001:db8::/32"} {
+		if _, err := ParseIPv4CIDR(bad); err == nil {
+			t.Errorf("ParseIPv4CIDR(%q) did not fail", bad)
+		}
+	}
+}

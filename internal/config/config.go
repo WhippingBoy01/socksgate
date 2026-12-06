@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -45,12 +46,17 @@ type Config struct {
 	Admin    AdminConfig `yaml:"admin"`
 	// BlockUDPPorts drops forwarded UDP to these destination ports on the
 	// intercept interface (e.g. 443 to force QUIC onto TCP). Port 0 = all.
-	BlockUDPPorts []uint16         `yaml:"block_udp_ports"`
-	Sniff         SniffConfig      `yaml:"sniff"`
-	Upstreams     []UpstreamConfig `yaml:"upstreams"`
-	Selection     SelectionConfig  `yaml:"selection"`
-	Health        HealthConfig     `yaml:"health"`
-	Relay         RelayConfig      `yaml:"relay"`
+	BlockUDPPorts []uint16 `yaml:"block_udp_ports"`
+	// Routing selects upstream groups by source, destination, domain or port.
+	Routing []RouteConfig `yaml:"routing"`
+	// RoutingFallbackGroup is used when a matched group has no usable
+	// upstream. Empty means "all upstreams".
+	RoutingFallbackGroup string           `yaml:"routing_fallback_group"`
+	Sniff                SniffConfig      `yaml:"sniff"`
+	Upstreams            []UpstreamConfig `yaml:"upstreams"`
+	Selection            SelectionConfig  `yaml:"selection"`
+	Health               HealthConfig     `yaml:"health"`
+	Relay                RelayConfig      `yaml:"relay"`
 }
 
 // AdminConfig controls the optional HTTP API and web UI.
@@ -90,8 +96,26 @@ type UpstreamConfig struct {
 	Weight int `yaml:"weight"`
 	// Priority groups upstreams: lower values are used first, higher values
 	// act as failover/fallback (default 0).
-	Priority int           `yaml:"priority"`
-	Health   *HealthConfig `yaml:"health"`
+	Priority int `yaml:"priority"`
+	// Group places the upstream in a routing group.
+	Group  string        `yaml:"group"`
+	Health *HealthConfig `yaml:"health"`
+}
+
+// RouteConfig selects an upstream group for matching traffic. Within a rule
+// the fields are ANDed; multiple values in one field are ORed. The first
+// matching rule wins.
+type RouteConfig struct {
+	// Src matches the client address (IP or CIDR).
+	Src []string `yaml:"src"`
+	// Dst matches the original destination (IP or CIDR).
+	Dst []string `yaml:"dst"`
+	// Domains matches the sniffed host name by label suffix.
+	Domains []string `yaml:"domains"`
+	// Ports matches the destination TCP port.
+	Ports []uint16 `yaml:"ports"`
+	// Group is the upstream group to use.
+	Group string `yaml:"group"`
 }
 
 // HealthConfig controls upstream health checking. Zero values inherit from
@@ -235,6 +259,47 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	groups := make(map[string]bool)
+	for _, u := range c.Upstreams {
+		if u.Group != "" {
+			groups[u.Group] = true
+		}
+	}
+	for i, rt := range c.Routing {
+		if len(rt.Src) == 0 && len(rt.Dst) == 0 && len(rt.Domains) == 0 && len(rt.Ports) == 0 {
+			return fmt.Errorf("routing[%d]: at least one of src/dst/domains/ports is required", i)
+		}
+		if rt.Group == "" {
+			return fmt.Errorf("routing[%d]: group is required", i)
+		}
+		if !groups[rt.Group] {
+			return fmt.Errorf("routing[%d]: no upstream uses group %q", i, rt.Group)
+		}
+		for _, v := range rt.Src {
+			if _, err := ParseIPv4CIDR(v); err != nil {
+				return fmt.Errorf("routing[%d].src: %w", i, err)
+			}
+		}
+		for _, v := range rt.Dst {
+			if _, err := ParseIPv4CIDR(v); err != nil {
+				return fmt.Errorf("routing[%d].dst: %w", i, err)
+			}
+		}
+		for _, d := range rt.Domains {
+			if strings.TrimSpace(d) == "" {
+				return fmt.Errorf("routing[%d].domains: empty domain", i)
+			}
+		}
+		for _, port := range rt.Ports {
+			if port == 0 {
+				return fmt.Errorf("routing[%d].ports: port must not be zero", i)
+			}
+		}
+	}
+	if c.RoutingFallbackGroup != "" && !groups[c.RoutingFallbackGroup] {
+		return fmt.Errorf("routing_fallback_group %q has no upstream", c.RoutingFallbackGroup)
+	}
+
 	switch c.Selection.Strategy {
 	case "weighted_random", "round_robin", "least_latency", "sticky":
 	default:
@@ -259,6 +324,26 @@ func (c *Config) Validate() error {
 	}
 
 	return c.Health.Validate("global health")
+}
+
+// ParseIPv4CIDR accepts an IPv4 address or CIDR and returns a network.
+func ParseIPv4CIDR(v string) (*net.IPNet, error) {
+	v = strings.TrimSpace(v)
+	if strings.Contains(v, "/") {
+		ip, network, err := net.ParseCIDR(v)
+		if err != nil {
+			return nil, err
+		}
+		if ip.To4() == nil || network.IP.To4() == nil {
+			return nil, fmt.Errorf("%q is not an IPv4 CIDR", v)
+		}
+		return network, nil
+	}
+	ip := net.ParseIP(v)
+	if ip == nil || ip.To4() == nil {
+		return nil, fmt.Errorf("%q is not an IPv4 address", v)
+	}
+	return &net.IPNet{IP: ip.To4(), Mask: net.CIDRMask(32, 32)}, nil
 }
 
 // HealthFor merges an upstream's health overrides with the global defaults.

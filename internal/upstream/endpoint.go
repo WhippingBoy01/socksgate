@@ -42,6 +42,8 @@ type Endpoint struct {
 	// Priority groups upstreams: lower values are used first; higher values
 	// are failover/fallback.
 	Priority int
+	// Group is used by routing rules to select this upstream.
+	Group string
 
 	Health HealthOptions
 
@@ -214,6 +216,7 @@ type Snapshot struct {
 	Interface   string   `json:"interface,omitempty"`
 	Weight      int      `json:"weight"`
 	Priority    int      `json:"priority"`
+	Group       string   `json:"group,omitempty"`
 	Healthy     bool     `json:"healthy"`
 	Checked     bool     `json:"checked"`
 	LatencyMS   float64  `json:"latency_ms"`
@@ -240,6 +243,7 @@ func (e *Endpoint) Snapshot() Snapshot {
 		Interface:   e.Interface,
 		Weight:      e.Weight,
 		Priority:    e.Priority,
+		Group:       e.Group,
 		Healthy:     e.healthy,
 		Checked:     e.checked,
 		LatencyMS:   float64(e.latency.Microseconds()) / 1000,

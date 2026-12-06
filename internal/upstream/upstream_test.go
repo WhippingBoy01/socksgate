@@ -88,7 +88,7 @@ func TestSelectionSkipsUnhealthy(t *testing.T) {
 	p := NewPool([]*Endpoint{a, b}, Options{Strategy: "weighted_random", MaxAttempts: 1})
 
 	for range 100 {
-		ep := p.pick(nil, "")
+		ep := p.pick(nil, "", "")
 		if ep == nil || ep.Name != "a" {
 			t.Fatalf("picked %v, want only healthy endpoint a", ep)
 		}
@@ -102,7 +102,7 @@ func TestSelectionRoundRobin(t *testing.T) {
 
 	var got []string
 	for range 4 {
-		got = append(got, p.pick(nil, "").Name)
+		got = append(got, p.pick(nil, "", "").Name)
 	}
 	want := []string{"a", "b", "a", "b"}
 	for i := range want {
@@ -117,7 +117,7 @@ func TestSelectionLeastLatency(t *testing.T) {
 	b := &Endpoint{Name: "b", Weight: 1, healthy: true, latency: 5 * time.Millisecond}
 	p := NewPool([]*Endpoint{a, b}, Options{Strategy: "least_latency", MaxAttempts: 1})
 	for range 20 {
-		if ep := p.pick(nil, ""); ep.Name != "b" {
+		if ep := p.pick(nil, "", ""); ep.Name != "b" {
 			t.Fatalf("picked %s, want b (lowest latency)", ep.Name)
 		}
 	}
@@ -129,14 +129,14 @@ func TestSelectionPriority(t *testing.T) {
 	p := NewPool([]*Endpoint{backup, primary}, Options{Strategy: "weighted_random", MaxAttempts: 1})
 
 	for range 20 {
-		if ep := p.pick(nil, ""); ep.Name != "primary" {
+		if ep := p.pick(nil, "", ""); ep.Name != "primary" {
 			t.Fatalf("picked %s, want primary", ep.Name)
 		}
 	}
 
 	primary.recordCheck(false, 0, io.ErrUnexpectedEOF, HealthOptions{FailThreshold: 1})
 	for range 20 {
-		if ep := p.pick(nil, ""); ep.Name != "backup" {
+		if ep := p.pick(nil, "", ""); ep.Name != "backup" {
 			t.Fatalf("picked %s, want backup after primary failed", ep.Name)
 		}
 	}
@@ -372,27 +372,27 @@ func TestStickySelection(t *testing.T) {
 	b := &Endpoint{Name: "b", Weight: 1, healthy: true}
 	p := NewPool([]*Endpoint{a, b}, Options{Strategy: "sticky", StickyTTL: time.Minute, MaxAttempts: 1})
 
-	first := p.pick(nil, "10.0.0.1")
+	first := p.pick(nil, "10.0.0.1", "")
 	for range 20 {
-		if got := p.pick(nil, "10.0.0.1"); got != first {
+		if got := p.pick(nil, "10.0.0.1", ""); got != first {
 			t.Fatalf("sticky client moved from %s to %s", first.Name, got.Name)
 		}
 	}
 
 	// A dead sticky upstream is replaced and the new one sticks.
 	first.recordCheck(false, 0, io.ErrUnexpectedEOF, HealthOptions{FailThreshold: 1})
-	replacement := p.pick(nil, "10.0.0.1")
+	replacement := p.pick(nil, "10.0.0.1", "")
 	if replacement == first {
 		t.Fatal("sticky endpoint was not replaced after becoming unhealthy")
 	}
 	for range 20 {
-		if got := p.pick(nil, "10.0.0.1"); got != replacement {
+		if got := p.pick(nil, "10.0.0.1", ""); got != replacement {
 			t.Fatalf("replacement did not stick: %s vs %s", got.Name, replacement.Name)
 		}
 	}
 
 	// Different clients can be pinned independently.
-	other := p.pick(nil, "10.0.0.2")
+	other := p.pick(nil, "10.0.0.2", "")
 	if other == nil {
 		t.Fatal("no endpoint for second client")
 	}
@@ -409,5 +409,90 @@ func TestPruneSticky(t *testing.T) {
 	p.pruneStickyLocked(now)
 	if len(p.sticky) > 65536 {
 		t.Fatalf("sticky map has %d entries after pruning", len(p.sticky))
+	}
+}
+
+func mustCIDR(t *testing.T, s string) *net.IPNet {
+	t.Helper()
+	_, n, err := net.ParseCIDR(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestRouteMatching(t *testing.T) {
+	p := NewPool(nil, Options{Routes: []Route{
+		{Domains: []string{"youtube.com", "googlevideo.com"}, Group: "yt"},
+		{Src: []*net.IPNet{mustCIDR(t, "10.0.0.0/24")}, Group: "lan"},
+		{Dst: []*net.IPNet{mustCIDR(t, "93.184.216.0/24")}, Ports: []uint16{443}, Group: "cdn"},
+	}})
+
+	lanClient := net.ParseIP("10.0.0.5")
+	other := net.ParseIP("192.168.1.5")
+	tests := []struct {
+		host string
+		src  net.IP
+		dst  net.IP
+		port uint16
+		want string
+	}{
+		{"rr1---sn-x.googlevideo.com", other, net.ParseIP("1.2.3.4"), 443, "yt"},
+		{"www.youtube.com", other, net.ParseIP("1.2.3.4"), 80, "yt"},
+		{"example.com", lanClient, net.ParseIP("1.2.3.4"), 443, "lan"},
+		{"example.com", other, net.ParseIP("93.184.216.34"), 443, "cdn"},
+		{"example.com", other, net.ParseIP("93.184.216.34"), 80, ""},
+		{"example.com", other, net.ParseIP("1.2.3.4"), 443, ""},
+	}
+	for _, tt := range tests {
+		if got := p.route(tt.host, tt.src, tt.dst, tt.port); got != tt.want {
+			t.Errorf("route(%q, %s, %s, %d) = %q, want %q", tt.host, tt.src, tt.dst, tt.port, got, tt.want)
+		}
+	}
+}
+
+func TestSelectionByGroup(t *testing.T) {
+	a := &Endpoint{Name: "a", Weight: 1, healthy: true, Group: "yt"}
+	b := &Endpoint{Name: "b", Weight: 1, healthy: true, Group: "wg"}
+	c := &Endpoint{Name: "c", Weight: 1, healthy: true, Group: "wg"}
+	p := NewPool([]*Endpoint{a, b, c}, Options{
+		Strategy: "round_robin", MaxAttempts: 1, FallbackGroup: "wg",
+	})
+
+	for range 10 {
+		if ep := p.pick(nil, "client", "yt"); ep != a {
+			t.Fatalf("yt group picked %v, want a", ep)
+		}
+	}
+	for range 10 {
+		if ep := p.pick(nil, "client", "wg"); ep == a {
+			t.Fatal("wg group picked the yt upstream")
+		}
+	}
+	// Unknown group falls back to the configured fallback group.
+	for range 10 {
+		if ep := p.pick(nil, "client", "unknown"); ep == a {
+			t.Fatal("unknown group did not fall back")
+		}
+	}
+}
+
+func TestStickyPerGroup(t *testing.T) {
+	a := &Endpoint{Name: "a", Weight: 1, healthy: true, Group: "x"}
+	b := &Endpoint{Name: "b", Weight: 1, healthy: true, Group: "y"}
+	p := NewPool([]*Endpoint{a, b}, Options{Strategy: "sticky", StickyTTL: time.Minute})
+
+	x := p.pick(nil, "client", "x")
+	y := p.pick(nil, "client", "y")
+	if x != a || y != b {
+		t.Fatalf("group picks = %v/%v, want a/b", x, y)
+	}
+	for range 20 {
+		if got := p.pick(nil, "client", "x"); got != a {
+			t.Fatalf("group x moved to %v", got)
+		}
+		if got := p.pick(nil, "client", "y"); got != b {
+			t.Fatalf("group y moved to %v", got)
+		}
 	}
 }

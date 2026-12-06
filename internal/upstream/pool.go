@@ -21,6 +21,71 @@ type Options struct {
 	// StickyTTL is how long a client stays on one upstream with the sticky
 	// strategy (default 10 minutes).
 	StickyTTL time.Duration
+	// Routes select an upstream group per connection.
+	Routes []Route
+	// FallbackGroup is used when a routed group has no usable upstream.
+	FallbackGroup string
+}
+
+// Route selects an upstream group. Fields within a route are ANDed; values
+// within one field are ORed. The first matching route wins.
+type Route struct {
+	Src     []*net.IPNet
+	Dst     []*net.IPNet
+	Domains []string
+	Ports   []uint16
+	Group   string
+}
+
+func matchesNet(networks []*net.IPNet, ip net.IP) bool {
+	if len(networks) == 0 {
+		return true
+	}
+	if ip == nil {
+		return false
+	}
+	for _, n := range networks {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesPort(ports []uint16, port uint16) bool {
+	if len(ports) == 0 {
+		return true
+	}
+	for _, p := range ports {
+		if p == port {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesDomain(domains []string, host string) bool {
+	if len(domains) == 0 {
+		return true
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, d := range domains {
+		d = strings.ToLower(strings.Trim(strings.TrimSpace(d), "."))
+		if d == "" {
+			continue
+		}
+		if host == d || strings.HasSuffix(host, "."+d) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r Route) matches(host string, src, dst net.IP, port uint16) bool {
+	return matchesNet(r.Src, src) &&
+		matchesNet(r.Dst, dst) &&
+		matchesPort(r.Ports, port) &&
+		matchesDomain(r.Domains, host)
 }
 
 type stickyEntry struct {
@@ -73,10 +138,13 @@ func (p *Pool) Snapshots() []Snapshot {
 	return out
 }
 
-func (p *Pool) candidates(exclude map[*Endpoint]struct{}) []*Endpoint {
+func (p *Pool) candidates(exclude map[*Endpoint]struct{}, group string) []*Endpoint {
 	var healthy, all []*Endpoint
 	for _, ep := range p.endpoints {
 		if _, skip := exclude[ep]; skip {
+			continue
+		}
+		if group != "" && ep.Group != group {
 			continue
 		}
 		all = append(all, ep)
@@ -116,10 +184,33 @@ func (p *Pool) candidates(exclude map[*Endpoint]struct{}) []*Endpoint {
 
 const unknownLatency = 100 * time.Millisecond
 
-func (p *Pool) pick(exclude map[*Endpoint]struct{}, clientKey string) *Endpoint {
-	list := p.candidates(exclude)
+// route returns the group selected by the first matching routing rule.
+func (p *Pool) route(host string, src, dst net.IP, port uint16) string {
+	for _, r := range p.opts.Routes {
+		if r.matches(host, src, dst, port) {
+			return r.Group
+		}
+	}
+	return ""
+}
+
+func (p *Pool) pick(exclude map[*Endpoint]struct{}, clientKey, group string) *Endpoint {
+	list := p.candidates(exclude, group)
+	if len(list) == 0 && group != "" {
+		group = p.opts.FallbackGroup
+		list = p.candidates(exclude, group)
+		if len(list) == 0 && group != "" {
+			group = ""
+			list = p.candidates(exclude, group)
+		}
+	}
 	if len(list) == 0 {
 		return nil
+	}
+
+	stickyKey := clientKey
+	if stickyKey != "" && group != "" {
+		stickyKey += "|" + group
 	}
 
 	switch p.opts.Strategy {
@@ -136,7 +227,7 @@ func (p *Pool) pick(exclude map[*Endpoint]struct{}, clientKey string) *Endpoint 
 		}
 		return best
 	case "sticky":
-		return p.pickSticky(list, clientKey)
+		return p.pickSticky(list, stickyKey)
 	default: // weighted_random
 		return weightedPick(list)
 	}
@@ -246,10 +337,11 @@ func (p *Pool) DialContext(ctx context.Context, host string, port uint16, origin
 	if clientIP != nil {
 		clientKey = clientIP.String()
 	}
+	group := p.route(host, clientIP, originalIP, port)
 	tried := make(map[*Endpoint]struct{}, p.opts.MaxAttempts)
 	var errs []string
 	for range p.opts.MaxAttempts {
-		ep := p.pick(tried, clientKey)
+		ep := p.pick(tried, clientKey, group)
 		if ep == nil {
 			break
 		}
