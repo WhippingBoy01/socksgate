@@ -7,25 +7,34 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- Fuzz test for the TLS SNI / HTTP Host parser.
+- Concurrent-connection cap derived from memory and `RLIMIT_NOFILE`.
+- Hardened systemd unit (`deploy/socksgate.service`) using ambient capabilities.
+- Release workflow with checksums, CycloneDX SBOM and build provenance.
+- Nightly fuzzing workflow and a permanent `FuzzParse` test.
+- Dependabot for Go modules and GitHub Actions (pinned by commit SHA).
+- Swagger UI pinned with Subresource Integrity and Content-Security-Policy
+  headers for the GUI, docs and API.
+
+### Changed
+- Raise the soft `RLIMIT_NOFILE` to the hard limit at startup.
+- Version can be injected at build time (`-X main.version`).
+- Build a static binary (`CGO_ENABLED=0`).
+- Strip absolute build paths from the embedded eBPF object.
 
 ### Security
 - Refuse to expose the admin API without a token on non-loopback addresses.
 - Require `Content-Type: application/json` for API writes and add browser
-  hardening headers (`nosniff`, `X-Frame-Options`, `Referrer-Policy`).
+  hardening headers.
 - Warn when the configuration file is readable by other users.
 - Bump `golang.org/x/sys` to 0.44.0 (GO-2026-5024).
-
-### Changed
-- Build a static binary (`CGO_ENABLED=0`).
-- Strip absolute build paths from the embedded eBPF object.
+- WireGuard upstreams dial the intercepted destination IP; sniffed host names
+  are only sent to SOCKS5 providers. This removes a local DNS lookup (and
+  spoofing vector) from the sniff path.
+- Strictly validate sniffed host names.
 
 ### Fixed
 - Clamp the `GOMEMLIMIT` conversion and guard the byte counter conversion
   flagged by gosec.
-- WireGuard upstreams dial the intercepted destination IP; sniffed host names
-  are only sent to SOCKS5 providers. This removes a local DNS lookup (and
-  spoofing vector) from the sniff path.
 
 ## [0.2.0] - 2026-12-06
 

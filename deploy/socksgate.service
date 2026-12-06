@@ -1,0 +1,38 @@
+# Install:
+#   useradd --system --no-create-home --shell /usr/sbin/nologin socksgate
+#   install -d -m 0750 -o socksgate -g socksgate /etc/socksgate
+#   install -m 0600 -o socksgate -g socksgate config.yaml /etc/socksgate/config.yaml
+#   install -m 0755 socksgate /usr/local/bin/socksgate
+#   install -m 0644 deploy/socksgate.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now socksgate
+
+[Unit]
+Description=socksgate transparent SOCKS5 gateway
+Documentation=https://github.com/WhippingBoy01/socksgate
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/socksgate -config /etc/socksgate/config.yaml
+Restart=on-failure
+RestartSec=2s
+
+# Dedicated unprivileged user; only the capabilities the proxy needs.
+User=socksgate
+Group=socksgate
+AmbientCapabilities=CAP_BPF CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+ReadWritePaths=/etc/socksgate
+
+# eBPF maps and many concurrent proxied connections.
+LimitMEMLOCK=infinity
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

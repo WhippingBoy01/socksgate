@@ -43,6 +43,8 @@ type Config struct {
 	Dialer      Dialer
 	Resolver    DestinationResolver
 	IdleTimeout time.Duration
+	// MaxConnections caps concurrent proxied connections (0 = unlimited).
+	MaxConnections int
 	// Sniff, when non-nil, recovers the host name (TLS SNI / HTTP Host) and
 	// passes it to the upstream SOCKS5 server.
 	Sniff   *sniff.Options
@@ -57,6 +59,7 @@ type Server struct {
 	mu    sync.Mutex
 	conns map[net.Conn]struct{}
 	wg    sync.WaitGroup
+	sem   chan struct{}
 }
 
 // New creates a server. Metrics and logger default to fresh values.
@@ -67,7 +70,11 @@ func New(cfg Config) *Server {
 	if cfg.Metrics == nil {
 		cfg.Metrics = NewMetrics()
 	}
-	return &Server{cfg: cfg, conns: make(map[net.Conn]struct{})}
+	s := &Server{cfg: cfg, conns: make(map[net.Conn]struct{})}
+	if cfg.MaxConnections > 0 {
+		s.sem = make(chan struct{}, cfg.MaxConnections)
+	}
+	return s
 }
 
 // Serve accepts connections until ctx is cancelled or the listener fails.
@@ -96,11 +103,28 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			return err
 		}
 
+		if s.sem != nil {
+			select {
+			case s.sem <- struct{}{}:
+			default:
+				s.cfg.Metrics.Rejected.Add(1)
+				s.cfg.Logger.Warn("connection limit reached; rejecting", "client", conn.RemoteAddr(), "limit", s.cfg.MaxConnections)
+				conn.Close()
+				continue
+			}
+		}
 		s.cfg.Metrics.Accepted.Add(1)
 		s.cfg.Metrics.Active.Add(1)
 		s.track(conn)
 		s.wg.Add(1)
-		go s.handle(ctx, conn)
+		go func() {
+			defer func() {
+				if s.sem != nil {
+					<-s.sem
+				}
+			}()
+			s.handle(ctx, conn)
+		}()
 	}
 }
 

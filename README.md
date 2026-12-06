@@ -110,6 +110,10 @@ if available and `zig cc` otherwise. To use a Zig binary outside `PATH`:
 make ZIG=/path/to/zig build
 ```
 
+Tagged releases (`v*`) are built by `.github/workflows/release.yml` for
+linux/amd64 and linux/arm64 with checksums, a CycloneDX SBOM and GitHub build
+provenance attestation.
+
 ## Resource tuning
 
 At startup socksgate detects what the machine (or container) actually offers:
@@ -228,6 +232,14 @@ sudo bin/socksgate -config config.yaml
 Then make clients use the box as their gateway (or route selected traffic to
 it). All forwarded TCP traffic arriving on the detected interface is sent to
 the upstreams.
+
+### systemd
+
+A hardened unit is included in [`deploy/socksgate.service`](deploy/socksgate.service).
+It runs as a dedicated `socksgate` user with only
+`CAP_BPF`, `CAP_NET_ADMIN` and `CAP_NET_RAW`, `NoNewPrivileges`, a read-only
+filesystem and an explicit `LimitNOFILE`. Install instructions are in the unit's
+header comment.
 
 ## Performance
 
@@ -354,8 +366,9 @@ swapping the upstream pool; changes to `log_level`, `sniff`,
 
 Web UI: `http://127.0.0.1:9090/` – overview with live CPU, memory, OS threads,
 goroutines and load, per-upstream latency/throughput graphs, active flows
-(with the chosen upstream) and a config editor. The Swagger UI page loads its
-assets from unpkg.com; the API and the OpenAPI document work offline.
+(with the chosen upstream) and a config editor. The Swagger UI page pins
+`swagger-ui-dist` 5.36.0 from unpkg.com with Subresource Integrity; the API and
+the OpenAPI document work offline.
 
 ## Debugging
 
@@ -394,6 +407,12 @@ docker run --rm --privileged --network none -v /tmp/redirect.test:/test \
   debian:trixie-slim /test -test.run TestTCDataPath -test.v
 ```
 
+Continuous fuzzing of the SNI/Host parser:
+
+```sh
+go test ./internal/sniff -run '^$' -fuzz FuzzParse -fuzztime 60s
+```
+
 ## Limitations
 
 - **IPv4 TCP only.** UDP (QUIC, plain DNS, SOCKS5 UDP ASSOCIATE) is not
@@ -403,6 +422,7 @@ docker run --rm --privileged --network none -v /tmp/redirect.test:/test \
 - IP fragments after the first fragment are not rewritten; they are passed
   through. Normal TCP traffic avoids fragmentation via MSS.
 - One intercept interface per process.
+- Little-endian Linux only: the embedded eBPF object is `bpfel`.
 - TLS is not terminated; only the ClientHello SNI is parsed. Protocols without
   a recoverable name fall back to the destination IP.
 - The intercept listener has no authentication of its own; keep it reachable
@@ -427,7 +447,8 @@ docker run --rm --privileged --network none -v /tmp/redirect.test:/test \
 ## Contributing
 
 Issues and pull requests are welcome. Run `make test` (and `make test-ebpf` as
-root, or the container command above) before submitting.
+root, or the container command above) before submitting. Dependencies are
+updated by Dependabot and GitHub Actions are pinned by commit SHA.
 
 ## Prior art and credits
 

@@ -15,18 +15,22 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // Info describes the resources detected at startup.
 type Info struct {
-	CPUs         int    // effective CPUs (affinity and cgroup quota)
-	HostCPUs     int    // CPUs visible to the process before cgroup limits
-	MemoryBytes  uint64 // effective memory limit (cgroup or host)
-	HostMemory   uint64 // host/container-visible RAM
-	MemAvailable uint64 // MemAvailable, if known
-	MemSource    string // "cgroup" or "host"
-	GOMAXPROCS   int    // value in effect after Apply
-	GOMEMLIMIT   int64  // Go soft memory limit after Apply (-1 = unchanged)
+	CPUs           int    // effective CPUs (affinity and cgroup quota)
+	HostCPUs       int    // CPUs visible to the process before cgroup limits
+	MemoryBytes    uint64 // effective memory limit (cgroup or host)
+	HostMemory     uint64 // host/container-visible RAM
+	MemAvailable   uint64 // MemAvailable, if known
+	MemSource      string // "cgroup" or "host"
+	MaxOpenFiles   uint64 // soft RLIMIT_NOFILE after Apply
+	MaxConnections int    // derived connection cap
+	GOMAXPROCS     int    // value in effect after Apply
+	GOMEMLIMIT     int64  // Go soft memory limit after Apply (-1 = unchanged)
 }
 
 // Apply detects resources and configures GOMAXPROCS and GOMEMLIMIT. Explicit
@@ -38,6 +42,8 @@ func Apply() Info {
 		runtime.GOMAXPROCS(info.CPUs)
 	}
 	info.GOMAXPROCS = runtime.GOMAXPROCS(0)
+	info.MaxOpenFiles = raiseOpenFiles()
+	info.MaxConnections = info.maxConnections()
 
 	if os.Getenv("GOMEMLIMIT") == "" && info.MemoryBytes > 0 {
 		// Leave headroom for the kernel side (eBPF maps), the runtime and
@@ -83,6 +89,44 @@ func Detect() Info {
 	}
 }
 
+// raiseOpenFiles lifts the soft RLIMIT_NOFILE to the hard limit and returns
+// the resulting soft limit.
+func raiseOpenFiles() uint64 {
+	var rl unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &rl); err != nil {
+		return 0
+	}
+	if rl.Cur < rl.Max {
+		rl.Cur = rl.Max
+		if err := unix.Setrlimit(unix.RLIMIT_NOFILE, &rl); err == nil {
+			_ = unix.Getrlimit(unix.RLIMIT_NOFILE, &rl)
+		}
+	}
+	return rl.Cur
+}
+
+// maxConnections derives a cap for concurrent proxied connections from the
+// memory limit and the file descriptor limit (each connection uses two
+// sockets). ~256 KiB per connection is a conservative estimate.
+func (i Info) maxConnections() int {
+	byMemory := int(i.MemoryBytes / (256 << 10))
+	byFDs := 1024
+	if i.MaxOpenFiles > 4096 {
+		byFDs = int((i.MaxOpenFiles - 1024) / 4)
+	}
+	n := byMemory
+	if byFDs < n {
+		n = byFDs
+	}
+	if n < 512 {
+		n = 512
+	}
+	if n > 131072 {
+		n = 131072
+	}
+	return n
+}
+
 // FlowEntries sizes the eBPF flow table from available memory. Each LRU hash
 // element costs roughly 192 bytes (flow key/value plus kernel bookkeeping);
 // the table is capped at ~2% of RAM (4 MiB..64 MiB).
@@ -121,6 +165,8 @@ func (i Info) Attrs() []any {
 		"memory_source", i.MemSource,
 		"gomaxprocs", i.GOMAXPROCS,
 		"gomemlimit", i.MemLimitString(),
+		"max_open_files", i.MaxOpenFiles,
+		"max_connections", i.MaxConnections,
 	}
 }
 

@@ -75,6 +75,20 @@ func TestFlowEntriesScaling(t *testing.T) {
 	}
 }
 
+func TestApply(t *testing.T) {
+	info := Apply()
+	if info.GOMAXPROCS < 1 {
+		t.Errorf("GOMAXPROCS = %d", info.GOMAXPROCS)
+	}
+	if info.MaxOpenFiles == 0 {
+		t.Error("RLIMIT_NOFILE was not detected")
+	}
+	if info.MaxConnections < 512 {
+		t.Errorf("MaxConnections = %d", info.MaxConnections)
+	}
+	t.Logf("applied: %+v", info)
+}
+
 func TestDetect(t *testing.T) {
 	info := Detect()
 	if info.CPUs < 1 || info.CPUs > runtime.NumCPU() {

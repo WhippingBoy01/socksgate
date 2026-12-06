@@ -5,6 +5,7 @@
 # `go build` works without a BPF toolchain.
 
 GO        ?= go
+VERSION   ?=
 CLANG     ?= clang
 ZIG       ?= zig
 MULTIARCH := $(shell gcc -print-multiarch 2>/dev/null || echo x86_64-linux-gnu)
@@ -19,6 +20,11 @@ else
 BPF_CC := $(CLANG) -target bpf
 endif
 
+LDFLAGS :=
+ifneq ($(VERSION),)
+LDFLAGS := -ldflags "-X main.version=$(VERSION)"
+endif
+
 .PHONY: all bpf build test test-ebpf vet clean
 
 all: build
@@ -30,7 +36,7 @@ $(BPF_OBJ): $(BPF_SRC)
 
 build: bpf
 	mkdir -p bin
-	CGO_ENABLED=0 $(GO) build -trimpath -o bin/socksgate ./cmd/socksgate
+	CGO_ENABLED=0 $(GO) build -trimpath $(LDFLAGS) -o bin/socksgate ./cmd/socksgate
 
 test: bpf
 	$(GO) test ./...

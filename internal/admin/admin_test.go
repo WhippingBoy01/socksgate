@@ -237,3 +237,20 @@ func TestSecurityHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestContentSecurityPolicy(t *testing.T) {
+	h := New(Deps{Runtime: newFake(), GUI: true}).Handler()
+
+	gui := do(t, h, "GET", "/", "", "").Header().Get("Content-Security-Policy")
+	if !strings.Contains(gui, "script-src") || !strings.Contains(gui, "connect-src 'self'") {
+		t.Errorf("GUI CSP = %q", gui)
+	}
+	api := do(t, h, "GET", "/api/v1/status", "", "").Header().Get("Content-Security-Policy")
+	if !strings.Contains(api, "default-src 'none'") {
+		t.Errorf("API CSP = %q", api)
+	}
+	docs := do(t, h, "GET", "/api/docs", "", "").Header().Get("Content-Security-Policy")
+	if !strings.Contains(docs, "unpkg.com") {
+		t.Errorf("docs CSP = %q", docs)
+	}
+}

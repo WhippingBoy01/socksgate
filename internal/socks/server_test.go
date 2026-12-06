@@ -232,3 +232,48 @@ func startServer(t *testing.T, cfg Config) (string, func()) {
 	})
 	return ln.Addr().String(), cancel
 }
+
+func TestServerMaxConnections(t *testing.T) {
+	echo := startEcho(t)
+	metrics := NewMetrics()
+	addr, _ := startServer(t, Config{
+		Dialer:         &fakeDialer{},
+		Resolver:       staticResolver{addr: echo},
+		Metrics:        metrics,
+		MaxConnections: 1,
+	})
+
+	first, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if _, err := first.Write([]byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 1)
+	if _, err := io.ReadFull(first, buf); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	second.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := second.Read(buf); err == nil {
+		t.Fatal("second connection should have been rejected")
+	}
+	if got := metrics.Rejected.Load(); got != 1 {
+		t.Fatalf("rejected = %d, want 1", got)
+	}
+
+	// The first connection must keep working.
+	if _, err := first.Write([]byte("b")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(first, buf); err != nil {
+		t.Fatal(err)
+	}
+}

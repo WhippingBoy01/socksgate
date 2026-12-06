@@ -27,7 +27,8 @@ import (
 	"socksgate/internal/socks"
 )
 
-const version = "0.2.0"
+// version is overridden at release time with -X main.version=...
+var version = "0.2.0"
 
 func main() { os.Exit(run()) }
 
@@ -143,12 +144,13 @@ func run() int {
 		sniffOpts = &sniff.Options{Timeout: cfg.Sniff.Timeout.Std(), MaxBytes: cfg.Sniff.MaxBytes}
 	}
 	srv := socks.New(socks.Config{
-		Dialer:      runtime.Switcher(),
-		Resolver:    redirector,
-		IdleTimeout: cfg.Relay.IdleTimeout.Std(),
-		Sniff:       sniffOpts,
-		Logger:      logger,
-		Metrics:     metrics,
+		Dialer:         runtime.Switcher(),
+		Resolver:       redirector,
+		IdleTimeout:    cfg.Relay.IdleTimeout.Std(),
+		MaxConnections: res.MaxConnections,
+		Sniff:          sniffOpts,
+		Logger:         logger,
+		Metrics:        metrics,
 	})
 
 	var wg sync.WaitGroup
