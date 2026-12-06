@@ -22,6 +22,6 @@ All notable changes to this project are documented here. The format follows
   metrics and per-upstream latency/throughput graphs.
 - Flow inspection with filters for source, destination, upstream and domain.
 - Automatic CPU/memory detection and Go runtime tuning.
-- WireGuard multi-tunnel support (for example Mullvad's five devices).
+- WireGuard multi-tunnel support.
 - Startup loop guard that rejects upstreams pointing at the proxy's own
   listener.

@@ -27,9 +27,8 @@ to speak SOCKS; they simply route their traffic through the box.
   needed.
 - **Transparent listener.** Accepts the redirected connections, recovers the
   original destination from the eBPF map and relays them through an upstream.
-- **Upstream pool.** Mixes SOCKS5 providers (IPRoyal, BrightData, ...) and
-  WireGuard interfaces (Mullvad, wg-quick, ...) with weights, priorities,
-  health checks, retries and three selection strategies.
+- **Upstream pool.** Mixes SOCKS5 providers and WireGuard interfaces with
+  weights, priorities, health checks, retries and three selection strategies.
 - **Optional host-name at the upstream.** With `sniff.enabled`, the SNI /
   `Host` header is recovered from the first bytes and sent to the SOCKS5
   provider, which does the DNS resolution. This is only needed when the
@@ -137,10 +136,10 @@ See [`config.example.yaml`](config.example.yaml). Minimal setup:
 ```yaml
 upstreams:
   - name: residential
-    url: socks5://USER:PASSWORD@geo.iproyal.com:12321
+    url: socks5://USER:PASSWORD@provider.example.com:1080
     weight: 3
     priority: 0
-  - name: mullvad
+  - name: wireguard-se
     type: wireguard
     interface: wg0
     priority: 1
@@ -162,24 +161,24 @@ bin/socksgate -config config.yaml -check
 | `socks5`    | `url` (socks5://[user:pass@]host:port) | SOCKS5 CONNECT, domain passed to the provider |
 | `wireguard` | `interface`               | `SO_BINDTODEVICE` on an existing WG interface   |
 
-WireGuard interfaces are managed outside socksgate (Mullvad app, `wg-quick`,
+WireGuard interfaces are managed outside socksgate (`wg-quick`,
 NetworkManager, ...). socksgate deliberately does not create interfaces or
 modify routes; it only pins its outgoing sockets to the interface, so the
 existing tunnel routing is used.
 
-### Multiple WireGuard tunnels (e.g. Mullvad's 5 devices)
+### Multiple WireGuard tunnels
 
-Mullvad allows up to 5 devices per account. Each device is an independent
-WireGuard tunnel: give each one its own interface and list them as separate
-upstreams.
+If your provider allows several devices or tunnels per account, each tunnel is
+an independent WireGuard interface: give each one its own interface and list
+them as separate upstreams.
 
 ```yaml
 upstreams:
-  - {name: mullvad-1, type: wireguard, interface: wg0, weight: 1, priority: 0}
-  - {name: mullvad-2, type: wireguard, interface: wg1, weight: 1, priority: 0}
-  - {name: mullvad-3, type: wireguard, interface: wg2, weight: 1, priority: 0}
-  - {name: mullvad-4, type: wireguard, interface: wg3, weight: 1, priority: 0}
-  - {name: mullvad-5, type: wireguard, interface: wg4, weight: 1, priority: 0}
+  - {name: wireguard-1, type: wireguard, interface: wg0, weight: 1, priority: 0}
+  - {name: wireguard-2, type: wireguard, interface: wg1, weight: 1, priority: 0}
+  - {name: wireguard-3, type: wireguard, interface: wg2, weight: 1, priority: 0}
+  - {name: wireguard-4, type: wireguard, interface: wg3, weight: 1, priority: 0}
+  - {name: wireguard-5, type: wireguard, interface: wg4, weight: 1, priority: 0}
 selection:
   strategy: weighted_random
 health:
@@ -304,19 +303,58 @@ admin:
   gui: true
 ```
 
-- Web UI: `http://127.0.0.1:9090/` – overview with live CPU, memory, OS
-  threads, goroutines and load, per-upstream latency/throughput graphs,
-  active flows (with the chosen upstream) and a config editor
-- OpenAPI 3 specification: `/api/openapi.yaml`
-- Swagger UI: `/api/docs` (the page loads Swagger UI assets from unpkg.com)
-- Prometheus metrics: `/metrics`
+When `admin.token` is set, send `Authorization: Bearer <token>` on every
+`/api/*` and `/metrics` request. `/healthz` and `/readyz` are always open.
 
-The config editor shows the YAML with secrets redacted as
-`__SOCKSGATE_SECRET__`; submitting an unchanged placeholder restores the
-running secret. Saving writes the document back to the configured path with
-mode 0600. Changes to `upstreams`, `selection`, `health` and
-`relay.dial_timeout` are hot-applied by swapping the upstream pool; changes to
-`log_level`, `sniff`, `relay.idle_timeout` and `admin` need a restart.
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/healthz` | Liveness |
+| GET | `/readyz` | 200 if at least one upstream is healthy, else 503 |
+| GET | `/api/v1/status` | Version, uptime, interface, intercept address, upstreams, connection counters, process CPU/RAM/threads/goroutines/load, eBPF counters |
+| GET | `/api/v1/upstreams` | Per-upstream health, latency, counters and bytes |
+| GET | `/api/v1/flows` | Active redirect flows (filters below) |
+| GET | `/api/v1/config` | Current configuration as YAML (secrets redacted) |
+| PUT | `/api/v1/config` | Validate, optionally persist and hot-apply |
+| POST | `/api/v1/config/validate` | Validate without applying |
+| GET | `/api/openapi.yaml` | OpenAPI 3 specification |
+| GET | `/api/docs` | Swagger UI |
+| GET | `/metrics` | Prometheus metrics |
+
+`/api/v1/flows` accepts `limit` (1-4096), `src` and `dst` (`IP`, `IP:port` or
+`CIDR`), `upstream` (name substring) and `domain` (substring):
+
+```sh
+curl -s 'http://127.0.0.1:9090/api/v1/flows?limit=50&dst=93.184.216.0/24' | jq
+```
+
+Configuration workflow:
+
+```sh
+# Read the current document (passwords/tokens appear as __SOCKSGATE_SECRET__)
+curl -s http://127.0.0.1:9090/api/v1/config | jq -r .yaml > config.yaml
+
+# Validate
+jq -Rs '{yaml: .}' config.yaml | curl -s -X POST \
+  -H 'Content-Type: application/json' --data-binary @- \
+  http://127.0.0.1:9090/api/v1/config/validate
+
+# Write to disk and apply
+jq -Rs '{yaml: ., persist: true}' config.yaml | curl -s -X PUT \
+  -H 'Content-Type: application/json' --data-binary @- \
+  http://127.0.0.1:9090/api/v1/config
+```
+
+The config editor shows secrets redacted as `__SOCKSGATE_SECRET__`; submitting an
+unchanged placeholder restores the running secret. Saving writes the document
+back to the path socksgate was started with (mode 0600). Changes to
+`upstreams`, `selection`, `health` and `relay.dial_timeout` are hot-applied by
+swapping the upstream pool; changes to `log_level`, `sniff`,
+`relay.idle_timeout` and `admin` need a restart.
+
+Web UI: `http://127.0.0.1:9090/` – overview with live CPU, memory, OS threads,
+goroutines and load, per-upstream latency/throughput graphs, active flows
+(with the chosen upstream) and a config editor. The Swagger UI page loads its
+assets from unpkg.com; the API and the OpenAPI document work offline.
 
 ## Debugging
 
@@ -389,6 +427,21 @@ docker run --rm --privileged --network none -v /tmp/redirect.test:/test \
 
 Issues and pull requests are welcome. Run `make test` (and `make test-ebpf` as
 root, or the container command above) before submitting.
+
+## Prior art and credits
+
+The design was inspired by the public documentation and architecture of:
+
+- [dae](https://github.com/daeuniverse/dae) – eBPF-based transparent proxy.
+- [honk](https://github.com/daeuniverse/honk) – eBPF datapath and transparent proxy design.
+- [hev-socks5-tproxy](https://github.com/heiher/hev-socks5-tproxy) – lightweight SOCKS5 transparent proxy and performance reference.
+
+No source code was copied from these projects. socksgate is built with:
+
+- [cilium/ebpf](https://github.com/cilium/ebpf) (MIT) – eBPF loading, maps and TCX.
+- [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) (BSD-3-Clause) – netlink and syscalls.
+- [gopkg.in/yaml.v3](https://pkg.go.dev/gopkg.in/yaml.v3) (MIT/Apache-2.0) – configuration parsing.
+- The Linux kernel's TC/eBPF and `/proc` interfaces.
 
 ## License
 

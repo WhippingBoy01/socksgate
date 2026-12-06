@@ -25,9 +25,9 @@ sniff:
   max_bytes: 4096
 
 upstreams:
-  # SOCKS5 provider (IPRoyal, BrightData, ...).
+  # SOCKS5 provider.
   - name: residential-eu
-    url: socks5://USER:PASSWORD@geo.iproyal.com:12321
+    url: socks5://USER:PASSWORD@provider.example.com:1080
     weight: 3
     priority: 0
 
@@ -36,11 +36,10 @@ upstreams:
     weight: 1
     priority: 0
 
-  # WireGuard upstream (e.g. Mullvad). The interface and its routes must be
-  # managed outside socksgate: Mullvad's app, wg-quick, NetworkManager, ...
-  # socksgate only binds its outgoing sockets to the interface.
-  # Mullvad allows 5 devices per account: repeat this block for wg0..wg4.
-  - name: mullvad-se
+  # WireGuard upstream. The interface and its routes must be managed outside
+  # socksgate: wg-quick, NetworkManager, ... socksgate only binds its outgoing
+  # sockets to the interface. Repeat this block for multiple tunnels (wg0, wg1...).
+  - name: wireguard-se
     type: wireguard
     interface: wg0
     weight: 1

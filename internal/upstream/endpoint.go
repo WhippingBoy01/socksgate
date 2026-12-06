@@ -106,8 +106,8 @@ func NewEndpoint(name, rawURL string, weight int, health HealthOptions) (*Endpoi
 }
 
 // NewInterfaceEndpoint creates an upstream that sends traffic through an
-// already configured WireGuard (or other) network interface. Mullvad's app,
-// wg-quick or any other manager can own the tunnel; socksgate only binds its
+// already configured WireGuard (or other) network interface. wg-quick,
+// NetworkManager or any other manager can own the tunnel; socksgate only binds its
 // outgoing sockets to the interface.
 func NewInterfaceEndpoint(name, iface string, weight int, health HealthOptions) *Endpoint {
 	if weight <= 0 {

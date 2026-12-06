@@ -13,7 +13,7 @@ import (
 // bindToDevice returns a net.Dialer control hook that pins the socket to an
 // interface (SO_BINDTODEVICE). This sends traffic through an already
 // configured WireGuard interface without touching the routing table: the
-// routes installed by wg-quick, Mullvad's app or similar are used as-is.
+// routes installed by wg-quick, NetworkManager or similar are used as-is.
 func bindToDevice(iface string) func(network, address string, c syscall.RawConn) error {
 	return func(_, _ string, c syscall.RawConn) error {
 		var sockErr error

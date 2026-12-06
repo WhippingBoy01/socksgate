@@ -5,8 +5,13 @@ info:
   description: |
     Control API for the socksgate transparent SOCKS5 gateway.
 
-    Authentication is only enforced when `admin.token` is configured; in that
-    case send `Authorization: Bearer <token>`.
+    Authentication: when `admin.token` is configured, send
+    `Authorization: Bearer <token>` on every /api and /metrics request.
+
+    Configuration updates: `PUT /api/v1/config` validates the document,
+    optionally persists it to disk and hot-applies upstream-related sections
+    (`upstreams`, `selection`, `health`, `relay.dial_timeout`). Changes to
+    `log_level`, `sniff`, `relay.idle_timeout` and `admin` require a restart.
 servers:
   - url: /
 security:
