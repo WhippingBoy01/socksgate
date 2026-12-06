@@ -75,7 +75,7 @@ func TestServerSniffedHostIsUsed(t *testing.T) {
 	echo := startEcho(t)
 	calls := make(chan string, 1)
 	resolver := &annotatingResolver{
-		staticResolver: staticResolver{addr: "93.184.216.34:443"},
+		staticResolver: staticResolver{addr: "93.184.216.34:443", dscp: 46},
 		annotated:      make(chan struct{}, 1),
 	}
 	dialer := &fakeDialer{addr: echo, calls: calls}
@@ -105,6 +105,9 @@ func TestServerSniffedHostIsUsed(t *testing.T) {
 		if !dialer.clientIP.IsLoopback() {
 			t.Fatalf("client IP = %v, want loopback", dialer.clientIP)
 		}
+		if dialer.dscp != 46 {
+			t.Fatalf("dscp = %d, want 46", dialer.dscp)
+		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("dialer was not called")
 	}
@@ -125,6 +128,7 @@ type fakeDialer struct {
 	calls    chan string
 	bytes    chan [2]int64
 	clientIP net.IP
+	dscp     uint8
 }
 
 func (d *fakeDialer) RecordBytes(_ string, up, down int64) {
@@ -133,8 +137,9 @@ func (d *fakeDialer) RecordBytes(_ string, up, down int64) {
 	}
 }
 
-func (d *fakeDialer) DialContext(ctx context.Context, host string, port uint16, _, clientIP net.IP) (net.Conn, string, error) {
+func (d *fakeDialer) DialContext(ctx context.Context, host string, port uint16, _, clientIP net.IP, dscp uint8) (net.Conn, string, error) {
 	d.clientIP = clientIP
+	d.dscp = dscp
 	if d.calls != nil {
 		d.calls <- net.JoinHostPort(host, strconv.Itoa(int(port)))
 	}
@@ -182,17 +187,18 @@ func (r *annotatingResolver) domain() string {
 
 type staticResolver struct {
 	addr string
+	dscp uint8
 }
 
-func (r staticResolver) OriginalDestination(peer net.Addr) (net.TCPAddr, bool) {
+func (r staticResolver) OriginalDestination(peer net.Addr) (net.TCPAddr, uint8, bool) {
 	if r.addr == "" {
-		return net.TCPAddr{}, false
+		return net.TCPAddr{}, 0, false
 	}
 	a, err := net.ResolveTCPAddr("tcp", r.addr)
 	if err != nil {
-		return net.TCPAddr{}, false
+		return net.TCPAddr{}, 0, false
 	}
-	return *a, true
+	return *a, r.dscp, true
 }
 
 func startEcho(t *testing.T) string {

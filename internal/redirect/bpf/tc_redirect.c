@@ -53,7 +53,8 @@ struct flow_key {
 struct flow_value {
 	__u32 daddr; // original destination IPv4 address
 	__u16 dport; // original destination TCP port
-	__u16 pad;
+	__u8 dscp; // IPv4 DSCP (TOS >> 2)
+	__u8 pad;
 	__u64 ts; // bpf_ktime_get_ns() when the flow was first seen
 	// Chosen upstream name and sniffed host name, written by userspace after
 	// the SOCKS5/WG dial succeeds. The eBPF programs never touch them.
@@ -286,6 +287,7 @@ int tc_ingress(struct __sk_buff *skb)
 
 		fresh.daddr = daddr;
 		fresh.dport = dport;
+		fresh.dscp = p.ip->tos >> 2;
 		fresh.ts = bpf_ktime_get_ns();
 		if (bpf_map_update_elem(&flow_map, &key, &fresh, BPF_ANY))
 			return TC_ACT_OK;

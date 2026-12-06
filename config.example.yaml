@@ -62,6 +62,10 @@ routing:
   # sniffed SNI/Host, ports = destination TCP port.
   - domains: [youtube.com, googlevideo.com, ytimg.com, ggpht.com, googleusercontent.com, gstatic.com, doubleclick.net]
     group: youtube
+  # DSCP-based selection, e.g. traffic marked by a Cisco FTD (EF = 46).
+  # Note: the mark must be set before the packet reaches this gateway.
+  - dscp: [46]
+    group: default
   - src: ["192.168.0.0/16"]
     group: default
 # Used when a matched group has no usable upstream (empty = all upstreams):

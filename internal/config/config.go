@@ -114,6 +114,8 @@ type RouteConfig struct {
 	Domains []string `yaml:"domains"`
 	// Ports matches the destination TCP port.
 	Ports []uint16 `yaml:"ports"`
+	// DSCP matches the IPv4 DSCP value (0-63), e.g. set by a firewall.
+	DSCP []uint8 `yaml:"dscp"`
 	// Group is the upstream group to use.
 	Group string `yaml:"group"`
 }
@@ -266,8 +268,8 @@ func (c *Config) Validate() error {
 		}
 	}
 	for i, rt := range c.Routing {
-		if len(rt.Src) == 0 && len(rt.Dst) == 0 && len(rt.Domains) == 0 && len(rt.Ports) == 0 {
-			return fmt.Errorf("routing[%d]: at least one of src/dst/domains/ports is required", i)
+		if len(rt.Src) == 0 && len(rt.Dst) == 0 && len(rt.Domains) == 0 && len(rt.Ports) == 0 && len(rt.DSCP) == 0 {
+			return fmt.Errorf("routing[%d]: at least one of src/dst/domains/ports/dscp is required", i)
 		}
 		if rt.Group == "" {
 			return fmt.Errorf("routing[%d]: group is required", i)
@@ -293,6 +295,11 @@ func (c *Config) Validate() error {
 		for _, port := range rt.Ports {
 			if port == 0 {
 				return fmt.Errorf("routing[%d].ports: port must not be zero", i)
+			}
+		}
+		for _, dscp := range rt.DSCP {
+			if dscp > 63 {
+				return fmt.Errorf("routing[%d].dscp: %d is outside 0-63", i, dscp)
 			}
 		}
 	}

@@ -34,6 +34,7 @@ type Route struct {
 	Dst     []*net.IPNet
 	Domains []string
 	Ports   []uint16
+	DSCP    []uint8
 	Group   string
 }
 
@@ -64,6 +65,18 @@ func matchesPort(ports []uint16, port uint16) bool {
 	return false
 }
 
+func matchesDSCP(values []uint8, dscp uint8) bool {
+	if len(values) == 0 {
+		return true
+	}
+	for _, v := range values {
+		if v == dscp {
+			return true
+		}
+	}
+	return false
+}
+
 func matchesDomain(domains []string, host string) bool {
 	if len(domains) == 0 {
 		return true
@@ -81,10 +94,11 @@ func matchesDomain(domains []string, host string) bool {
 	return false
 }
 
-func (r Route) matches(host string, src, dst net.IP, port uint16) bool {
+func (r Route) matches(host string, src, dst net.IP, port uint16, dscp uint8) bool {
 	return matchesNet(r.Src, src) &&
 		matchesNet(r.Dst, dst) &&
 		matchesPort(r.Ports, port) &&
+		matchesDSCP(r.DSCP, dscp) &&
 		matchesDomain(r.Domains, host)
 }
 
@@ -185,9 +199,9 @@ func (p *Pool) candidates(exclude map[*Endpoint]struct{}, group string) []*Endpo
 const unknownLatency = 100 * time.Millisecond
 
 // route returns the group selected by the first matching routing rule.
-func (p *Pool) route(host string, src, dst net.IP, port uint16) string {
+func (p *Pool) route(host string, src, dst net.IP, port uint16, dscp uint8) string {
 	for _, r := range p.opts.Routes {
-		if r.matches(host, src, dst, port) {
+		if r.matches(host, src, dst, port, dscp) {
 			return r.Group
 		}
 	}
@@ -328,7 +342,7 @@ func (p *Pool) RecordBytes(upstreamName string, up, down int64) {
 // retrying other endpoints on failure. It returns the chosen upstream name.
 // originalIP is the destination from the intercepted packet; WireGuard
 // endpoints dial it directly instead of resolving host locally.
-func (p *Pool) DialContext(ctx context.Context, host string, port uint16, originalIP, clientIP net.IP) (net.Conn, string, error) {
+func (p *Pool) DialContext(ctx context.Context, host string, port uint16, originalIP, clientIP net.IP, dscp uint8) (net.Conn, string, error) {
 	if len(p.endpoints) == 0 {
 		return nil, "", errors.New("no upstream proxies configured")
 	}
@@ -337,7 +351,7 @@ func (p *Pool) DialContext(ctx context.Context, host string, port uint16, origin
 	if clientIP != nil {
 		clientKey = clientIP.String()
 	}
-	group := p.route(host, clientIP, originalIP, port)
+	group := p.route(host, clientIP, originalIP, port, dscp)
 	tried := make(map[*Endpoint]struct{}, p.opts.MaxAttempts)
 	var errs []string
 	for range p.opts.MaxAttempts {

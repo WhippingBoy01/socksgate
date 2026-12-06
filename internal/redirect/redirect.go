@@ -49,6 +49,8 @@ const (
 	// domainOffset/domainLen locate the sniffed host name in flow_value.
 	domainOffset = 48
 	domainLen    = 64
+	// dscpOffset locates the IPv4 DSCP byte in flow_value.
+	dscpOffset = 6
 
 	statIngress    = 0
 	statRedirected = 1
@@ -238,14 +240,14 @@ func configureMaps(coll *ebpf.Collection, cfg Config, ip4 net.IP) error {
 // OriginalDestination returns the destination that the client originally
 // connected to. peer must be the remote address of a connection accepted by
 // the intercept listener.
-func (r *Redirector) OriginalDestination(peer net.Addr) (net.TCPAddr, bool) {
+func (r *Redirector) OriginalDestination(peer net.Addr) (net.TCPAddr, uint8, bool) {
 	tcp, ok := peer.(*net.TCPAddr)
 	if !ok {
-		return net.TCPAddr{}, false
+		return net.TCPAddr{}, 0, false
 	}
 	ip4 := tcp.IP.To4()
 	if ip4 == nil {
-		return net.TCPAddr{}, false
+		return net.TCPAddr{}, 0, false
 	}
 
 	var key [8]byte
@@ -254,14 +256,14 @@ func (r *Redirector) OriginalDestination(peer net.Addr) (net.TCPAddr, bool) {
 
 	var value [flowValueSize]byte
 	if err := r.flow.Lookup(key[:], value[:]); err != nil {
-		return net.TCPAddr{}, false
+		return net.TCPAddr{}, 0, false
 	}
 
 	dst := net.TCPAddr{
 		IP:   net.IPv4(value[0], value[1], value[2], value[3]),
 		Port: int(binary.BigEndian.Uint16(value[4:6])),
 	}
-	return dst, true
+	return dst, value[dscpOffset], true
 }
 
 // AnnotateFlow records which upstream (SOCKS5 proxy or WireGuard tunnel) was
@@ -301,6 +303,7 @@ type Flow struct {
 	DestinationPort uint16  `json:"destination_port"`
 	Upstream        string  `json:"upstream,omitempty"`
 	Domain          string  `json:"domain,omitempty"`
+	DSCP            uint8   `json:"dscp"`
 	AgeSeconds      float64 `json:"age_seconds"`
 }
 
@@ -375,6 +378,7 @@ func (r *Redirector) Flows(limit int, filter FlowFilter) (flows []Flow, truncate
 		}
 		f.Upstream = strings.TrimRight(string(value[upstreamOffset:upstreamOffset+upstreamLen]), "\x00")
 		f.Domain = strings.TrimRight(string(value[domainOffset:domainOffset+domainLen]), "\x00")
+		f.DSCP = value[dscpOffset]
 		if !filter.matches(f) {
 			continue
 		}

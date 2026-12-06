@@ -196,6 +196,13 @@ fields are ANDed; multiple values in one field are ORed:
 - `dst` – original destination (IP or CIDR)
 - `domains` – sniffed host name, label-suffix match (needs `sniff.enabled`)
 - `ports` – destination TCP port
+- `dscp` – IPv4 DSCP value (0-63), for example set by a firewall
+
+DSCP is read from the SYN packet at TC ingress. If the marking firewall runs
+on the same host as socksgate, netfilter runs *after* TC ingress and the
+program would see the unmarked packet; mark on the sender or an upstream
+firewall instead. A Cisco FTD that marks traffic before it reaches the gateway
+works as expected.
 
 If no rule matches, all upstreams are candidates. If the matched group has no
 usable upstream, `routing_fallback_group` is tried, and finally all upstreams.

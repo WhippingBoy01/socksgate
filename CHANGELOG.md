@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - Routing rules that select upstream groups by client (src), destination
-  (dst), sniffed domain or TCP port, with a fallback group.
+  (dst), sniffed domain, TCP port or DSCP value, with a fallback group.
 - Sticky upstream selection (`selection.strategy: sticky`, `sticky_ttl`).
 - Optional eBPF UDP blocking (`block_udp_ports`, e.g. 443 to force QUIC onto
   TCP).

@@ -60,6 +60,7 @@ func TestTCDataPath(t *testing.T) {
 		t.Fatal("missing ingress program")
 	}
 	syn := buildTCPPacket(clientIP, clientPort, targetIP, targetPort, tcpFlagSYN)
+	setDSCP(syn, 46)
 	ret, out, err := ingress.Test(syn)
 	if err != nil {
 		t.Fatalf("run ingress: %v", err)
@@ -93,6 +94,9 @@ func TestTCDataPath(t *testing.T) {
 	if gotPort := binary.BigEndian.Uint16(value[4:6]); gotPort != targetPort {
 		t.Errorf("flow port = %d, want %d", gotPort, targetPort)
 	}
+	if value[dscpOffset] != 46 {
+		t.Errorf("flow DSCP = %d, want 46", value[dscpOffset])
+	}
 
 	// The debug flow dump must expose the same entry to SIGUSR1.
 	r := &Redirector{flow: flow}
@@ -110,9 +114,16 @@ func TestTCDataPath(t *testing.T) {
 		!flows[0].DestinationIP.Equal(targetIP) || flows[0].DestinationPort != targetPort {
 		t.Errorf("flow dump entry = %+v", flows[0])
 	}
+	if flows[0].DSCP != 46 {
+		t.Errorf("flow dump DSCP = %d, want 46", flows[0].DSCP)
+	}
+
+	peer := &net.TCPAddr{IP: clientIP, Port: clientPort}
+	if dst, dscp, ok := r.OriginalDestination(peer); !ok || !dst.IP.Equal(targetIP) || dscp != 46 {
+		t.Errorf("OriginalDestination = %v, %d, %v", dst, dscp, ok)
+	}
 
 	// Userspace records the chosen upstream in the same flow entry.
-	peer := &net.TCPAddr{IP: clientIP, Port: clientPort}
 	if err := r.AnnotateFlow(peer, "upstream-a", "example.com"); err != nil {
 		t.Fatalf("annotate flow: %v", err)
 	}
@@ -311,4 +322,11 @@ func buildUDPPacket(srcIP net.IP, srcPort uint16, dstIP net.IP, dstPort uint16) 
 	binary.BigEndian.PutUint16(udp[2:4], dstPort)
 	binary.BigEndian.PutUint16(udp[4:6], udpLen)
 	return pkt
+}
+
+func setDSCP(pkt []byte, dscp uint8) {
+	ip := pkt[14:34]
+	ip[1] = dscp << 2
+	ip[10], ip[11] = 0, 0
+	binary.BigEndian.PutUint16(ip[10:12], checksum(ip))
 }

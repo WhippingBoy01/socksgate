@@ -15,16 +15,17 @@ import (
 
 // Dialer opens a connection to a target through the upstream chain.
 type Dialer interface {
-	// originalIP is the destination from the intercepted packet and clientIP
-	// is the peer that sent it. Upstreams that resolve names remotely use
-	// host; local tunnels use originalIP; sticky selection uses clientIP.
-	DialContext(ctx context.Context, host string, port uint16, originalIP, clientIP net.IP) (net.Conn, string, error)
+	// originalIP is the destination from the intercepted packet, clientIP is
+	// the peer that sent it and dscp is its IPv4 DSCP. Upstreams that resolve
+	// names remotely use host; local tunnels use originalIP; sticky selection
+	// uses clientIP; routing may use dscp.
+	DialContext(ctx context.Context, host string, port uint16, originalIP, clientIP net.IP, dscp uint8) (net.Conn, string, error)
 }
 
 // DestinationResolver maps an intercepted connection back to its original
 // destination.
 type DestinationResolver interface {
-	OriginalDestination(peer net.Addr) (net.TCPAddr, bool)
+	OriginalDestination(peer net.Addr) (net.TCPAddr, uint8, bool)
 }
 
 // ByteRecorder is optionally implemented by a Dialer to attribute relayed
@@ -163,7 +164,7 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 		s.cfg.Logger.Error("intercept listener without a destination resolver")
 		return
 	}
-	dst, ok := s.cfg.Resolver.OriginalDestination(client.RemoteAddr())
+	dst, dscp, ok := s.cfg.Resolver.OriginalDestination(client.RemoteAddr())
 	if !ok {
 		s.cfg.Logger.Debug("no original destination for intercepted connection", "client", client.RemoteAddr())
 		return
@@ -185,13 +186,14 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 	s.cfg.Logger.Debug("intercepted connection",
 		"client", client.RemoteAddr(),
 		"destination", dst.String(),
-		"target", target)
+		"target", target,
+		"dscp", dscp)
 
 	var clientIP net.IP
 	if tcp, ok := client.RemoteAddr().(*net.TCPAddr); ok {
 		clientIP = tcp.IP
 	}
-	upstreamConn, upstreamName, err := s.cfg.Dialer.DialContext(ctx, host, port, dst.IP, clientIP)
+	upstreamConn, upstreamName, err := s.cfg.Dialer.DialContext(ctx, host, port, dst.IP, clientIP, dscp)
 	if err != nil {
 		s.cfg.Metrics.UpstreamFailures.Add(1)
 		s.cfg.Logger.Warn("upstream dial failed", "target", target, "error", err)

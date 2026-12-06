@@ -147,6 +147,7 @@
         <th class="sortable" data-sort="destination" data-label="Original destination">Original destination</th>
         <th class="sortable" data-sort="upstream" data-label="Upstream">Upstream</th>
         <th class="sortable" data-sort="domain" data-label="Domain">Domain</th>
+        <th class="sortable" data-sort="dscp" data-label="DSCP">DSCP</th>
         <th class="sortable" data-sort="age" data-label="Age">Age</th>
       </tr></thead>
       <tbody id="flows-body"></tbody>
@@ -345,6 +346,9 @@ function renderFlows() {
       case 'domain':
         c = cmpText(a.domain || '', b.domain || '');
         break;
+      case 'dscp':
+        c = (a.dscp || 0) - (b.dscp || 0);
+        break;
       default:
         c = a.age_seconds - b.age_seconds;
         break;
@@ -360,6 +364,7 @@ function renderFlows() {
     cell(tr, f.destination_ip + ':' + f.destination_port);
     cell(tr, f.upstream || '-');
     cell(tr, f.domain || '-');
+    cell(tr, f.dscp === undefined ? '-' : String(f.dscp));
     cell(tr, fmtDur(f.age_seconds));
     tb.appendChild(tr);
   }

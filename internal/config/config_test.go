@@ -112,14 +112,18 @@ upstreams:
 routing:
   - {domains: [youtube.com, googlevideo.com], group: youtube}
   - {src: [192.168.1.0/24], dst: [0.0.0.0/0], ports: [443], group: default}
+  - {dscp: [46], group: youtube}
 routing_fallback_group: default
 `
 	cfg, err := Load([]byte(doc))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Routing) != 2 {
-		t.Fatalf("routing rules = %d, want 2", len(cfg.Routing))
+	if len(cfg.Routing) != 3 {
+		t.Fatalf("routing rules = %d, want 3", len(cfg.Routing))
+	}
+	if cfg.Routing[2].DSCP[0] != 46 {
+		t.Errorf("dscp = %v", cfg.Routing[2].DSCP)
 	}
 	if cfg.Upstreams[0].Group != "youtube" || cfg.Routing[0].Group != "youtube" {
 		t.Errorf("groups not parsed: %+v %+v", cfg.Upstreams[0], cfg.Routing[0])
@@ -144,6 +148,7 @@ upstreams:
 		"bad cidr":      base + "routing: [{src: [nope], group: g}]",
 		"ipv6 cidr":     base + "routing: [{dst: ['2001:db8::/32'], group: g}]",
 		"zero port":     base + "routing: [{ports: [0], group: g}]",
+		"bad dscp":      base + "routing: [{dscp: [64], group: g}]",
 		"bad fallback":  base + "routing_fallback_group: nope",
 	}
 	for name, doc := range tests {

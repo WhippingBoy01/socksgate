@@ -269,6 +269,7 @@ func dumpDebug(r *redirect.Redirector, logger *slog.Logger) {
 			"client", net.JoinHostPort(f.ClientIP.String(), strconv.Itoa(int(f.ClientPort))),
 			"destination", net.JoinHostPort(f.DestinationIP.String(), strconv.Itoa(int(f.DestinationPort))),
 			"upstream", f.Upstream,
+			"dscp", f.DSCP,
 			"age", time.Duration(f.AgeSeconds*float64(time.Second)).Round(time.Second))
 	}
 }

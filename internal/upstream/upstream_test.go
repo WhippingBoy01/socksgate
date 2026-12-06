@@ -426,6 +426,7 @@ func TestRouteMatching(t *testing.T) {
 		{Domains: []string{"youtube.com", "googlevideo.com"}, Group: "yt"},
 		{Src: []*net.IPNet{mustCIDR(t, "10.0.0.0/24")}, Group: "lan"},
 		{Dst: []*net.IPNet{mustCIDR(t, "93.184.216.0/24")}, Ports: []uint16{443}, Group: "cdn"},
+		{DSCP: []uint8{46}, Group: "ef"},
 	}})
 
 	lanClient := net.ParseIP("10.0.0.5")
@@ -435,18 +436,20 @@ func TestRouteMatching(t *testing.T) {
 		src  net.IP
 		dst  net.IP
 		port uint16
+		dscp uint8
 		want string
 	}{
-		{"rr1---sn-x.googlevideo.com", other, net.ParseIP("1.2.3.4"), 443, "yt"},
-		{"www.youtube.com", other, net.ParseIP("1.2.3.4"), 80, "yt"},
-		{"example.com", lanClient, net.ParseIP("1.2.3.4"), 443, "lan"},
-		{"example.com", other, net.ParseIP("93.184.216.34"), 443, "cdn"},
-		{"example.com", other, net.ParseIP("93.184.216.34"), 80, ""},
-		{"example.com", other, net.ParseIP("1.2.3.4"), 443, ""},
+		{"rr1---sn-x.googlevideo.com", other, net.ParseIP("1.2.3.4"), 443, 0, "yt"},
+		{"www.youtube.com", other, net.ParseIP("1.2.3.4"), 80, 0, "yt"},
+		{"example.com", lanClient, net.ParseIP("1.2.3.4"), 443, 0, "lan"},
+		{"example.com", other, net.ParseIP("93.184.216.34"), 443, 0, "cdn"},
+		{"example.com", other, net.ParseIP("93.184.216.34"), 80, 0, ""},
+		{"example.com", other, net.ParseIP("1.2.3.4"), 443, 0, ""},
+		{"example.com", other, net.ParseIP("1.2.3.4"), 443, 46, "ef"},
 	}
 	for _, tt := range tests {
-		if got := p.route(tt.host, tt.src, tt.dst, tt.port); got != tt.want {
-			t.Errorf("route(%q, %s, %s, %d) = %q, want %q", tt.host, tt.src, tt.dst, tt.port, got, tt.want)
+		if got := p.route(tt.host, tt.src, tt.dst, tt.port, tt.dscp); got != tt.want {
+			t.Errorf("route(%q, %s, %s, %d, %d) = %q, want %q", tt.host, tt.src, tt.dst, tt.port, tt.dscp, got, tt.want)
 		}
 	}
 }

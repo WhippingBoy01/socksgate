@@ -251,6 +251,7 @@ components:
         destination_port: {type: integer}
         upstream: {type: string, description: Chosen SOCKS5 proxy or WireGuard tunnel}
         domain: {type: string, description: Sniffed TLS SNI / HTTP Host, when available}
+        dscp: {type: integer, description: IPv4 DSCP value of the flow}
         age_seconds: {type: number}
     ConfigDocument:
       type: object
