@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
 ### Added
 - Routing rules that select upstream groups by client (src), destination
   (dst), sniffed domain or TCP port, with a fallback group.

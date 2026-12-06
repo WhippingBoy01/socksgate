@@ -24,7 +24,7 @@ jobs:
           mkdir -p dist
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
-              -ldflags "-X main.version=${GITHUB_REF_NAME}" \
+              -ldflags "-X main.version=${GITHUB_REF_NAME#v}" \
               -o "dist/socksgate-linux-$arch" ./cmd/socksgate
           done
 
