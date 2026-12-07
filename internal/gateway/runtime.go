@@ -325,6 +325,9 @@ func redactConfig(cfg *config.Config) *config.Config {
 	if out.Admin.Token != "" {
 		out.Admin.Token = SecretPlaceholder
 	}
+	if out.Admin.ReadonlyToken != "" {
+		out.Admin.ReadonlyToken = SecretPlaceholder
+	}
 	return &out
 }
 
@@ -343,6 +346,9 @@ func redactURL(raw string) string {
 func mergeSecrets(newCfg, oldCfg *config.Config) (*config.Config, error) {
 	if newCfg.Admin.Token == SecretPlaceholder {
 		newCfg.Admin.Token = oldCfg.Admin.Token
+	}
+	if newCfg.Admin.ReadonlyToken == SecretPlaceholder {
+		newCfg.Admin.ReadonlyToken = oldCfg.Admin.ReadonlyToken
 	}
 
 	oldURLs := make(map[string]string, len(oldCfg.Upstreams))

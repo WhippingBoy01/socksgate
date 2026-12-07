@@ -28,7 +28,7 @@ import (
 )
 
 // version is overridden at release time with -X main.version=...
-var version = "0.3.0"
+var version = "0.4.0"
 
 func main() { os.Exit(run()) }
 
@@ -179,9 +179,10 @@ func run() int {
 			return 1
 		}
 		adm := admin.New(admin.Deps{
-			Runtime: runtime,
-			Token:   cfg.Admin.Token,
-			GUI:     cfg.Admin.GUIEnabled(),
+			Runtime:       runtime,
+			Token:         cfg.Admin.Token,
+			ReadonlyToken: cfg.Admin.ReadonlyToken,
+			GUI:           cfg.Admin.GUIEnabled(),
 		})
 		runServer("admin listener", func() error { return adm.Serve(ctx, adminLn) })
 		logger.Info("admin listener ready", "addr", adminLn.Addr().String(), "gui", cfg.Admin.GUIEnabled())

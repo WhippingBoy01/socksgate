@@ -84,6 +84,16 @@ func TestUnknownField(t *testing.T) {
 	}
 }
 
+func TestAdminTokens(t *testing.T) {
+	cfg, err := Load([]byte(minimal + "admin: {listen: '127.0.0.1:9090', token: main, readonly_token: ro}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Admin.Token != "main" || cfg.Admin.ReadonlyToken != "ro" {
+		t.Errorf("admin tokens = %q / %q", cfg.Admin.Token, cfg.Admin.ReadonlyToken)
+	}
+}
+
 func TestInvalidConfigs(t *testing.T) {
 	tests := map[string]string{
 		"no upstreams":           ``,
@@ -94,6 +104,7 @@ func TestInvalidConfigs(t *testing.T) {
 		"wireguard no interface": "upstreams: [{name: a, type: wireguard}]",
 		"wireguard socks probe":  "upstreams: [{name: a, type: wireguard, interface: wg0, health: {probe: socks5}}]",
 		"negative priority":      "upstreams: [{name: a, url: 'socks5://h:1', priority: -1}]",
+		"readonly without token": minimal + "admin: {readonly_token: ro}",
 	}
 	for name, doc := range tests {
 		t.Run(name, func(t *testing.T) {

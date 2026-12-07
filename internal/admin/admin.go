@@ -3,6 +3,7 @@ package admin
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
 	"encoding/json"
@@ -51,6 +52,25 @@ type Status struct {
 	EBPF          *EBPFStats          `json:"ebpf,omitempty"`
 }
 
+// MonitorStatus is a compact, stable snapshot for monitoring systems. It is
+// served by /api/v1/monitor and is available to read-only tokens.
+type MonitorStatus struct {
+	Ready         bool            `json:"ready"`
+	Version       string          `json:"version"`
+	UptimeSeconds float64         `json:"uptime_seconds"`
+	Upstreams     UpstreamSummary `json:"upstreams"`
+	Socks         socks.Snapshot  `json:"socks"`
+	Process       ProcessStats    `json:"process"`
+	EBPF          *EBPFStats      `json:"ebpf,omitempty"`
+}
+
+// UpstreamSummary aggregates upstream health.
+type UpstreamSummary struct {
+	Total   int `json:"total"`
+	Healthy int `json:"healthy"`
+	Down    int `json:"down"`
+}
+
 // ProcessStats is the live CPU, memory and thread usage of socksgate.
 type ProcessStats struct {
 	CPUPercent       float64 `json:"cpu_percent"`
@@ -89,8 +109,11 @@ type UpdateResult struct {
 // Deps are the admin server dependencies.
 type Deps struct {
 	Runtime Runtime
-	Token   string
-	GUI     bool
+	// Token authenticates every endpoint, including configuration writes.
+	Token string
+	// ReadonlyToken only authenticates the read-only monitoring endpoints.
+	ReadonlyToken string
+	GUI           bool
 }
 
 // Server is the admin HTTP server.
@@ -106,14 +129,15 @@ func New(deps Deps) *Server {
 
 	s.mux.HandleFunc("/healthz", s.handleHealthz)
 	s.mux.HandleFunc("/readyz", s.handleReadyz)
-	s.mux.HandleFunc("/api/v1/status", s.auth(s.handleStatus))
-	s.mux.HandleFunc("/api/v1/upstreams", s.auth(s.handleUpstreams))
-	s.mux.HandleFunc("/api/v1/flows", s.auth(s.handleFlows))
+	s.mux.HandleFunc("/api/v1/status", s.authRead(s.handleStatus))
+	s.mux.HandleFunc("/api/v1/upstreams", s.authRead(s.handleUpstreams))
+	s.mux.HandleFunc("/api/v1/flows", s.authRead(s.handleFlows))
+	s.mux.HandleFunc("/api/v1/monitor", s.authRead(s.handleMonitor))
 	s.mux.HandleFunc("/api/v1/config", s.auth(s.handleConfig))
 	s.mux.HandleFunc("/api/v1/config/validate", s.auth(s.handleValidateConfig))
 	s.mux.HandleFunc("/api/openapi.yaml", s.handleOpenAPI)
 	s.mux.HandleFunc("/api/docs", s.handleDocs)
-	s.mux.HandleFunc("/metrics", s.auth(s.handleMetrics))
+	s.mux.HandleFunc("/metrics", s.authRead(s.handleMetrics))
 	s.mux.HandleFunc("/", s.handleIndex)
 	s.handler = securityHeaders(s.mux)
 	return s
@@ -125,6 +149,9 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
 		// Default for API/JSON responses; the GUI and Swagger pages set
 		// their own policy below.
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
@@ -163,22 +190,60 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	return err
 }
 
+// auth requires the main bearer token. When no token is configured the
+// endpoint is open (the caller restricts that to loopback addresses).
 func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
 	if s.deps.Token == "" {
 		return h
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		const prefix = "Bearer "
-		header := r.Header.Get("Authorization")
-		ok := strings.HasPrefix(header, prefix) &&
-			subtle.ConstantTimeCompare([]byte(header[len(prefix):]), []byte(s.deps.Token)) == 1
-		if !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="socksgate"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if !s.tokenMatches(r, false) {
+			unauthorized(w)
 			return
 		}
 		h(w, r)
 	}
+}
+
+// authRead accepts the main token or, when configured, the read-only token.
+func (s *Server) authRead(h http.HandlerFunc) http.HandlerFunc {
+	if s.deps.Token == "" {
+		return h
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.tokenMatches(r, true) {
+			unauthorized(w)
+			return
+		}
+		h(w, r)
+	}
+}
+
+// tokenMatches reports whether the request carries a valid bearer token.
+// With allowReadonly, the read-only token is accepted as well.
+func (s *Server) tokenMatches(r *http.Request, allowReadonly bool) bool {
+	const prefix = "Bearer "
+	header := r.Header.Get("Authorization")
+	if !strings.HasPrefix(header, prefix) {
+		return false
+	}
+	got := header[len(prefix):]
+	if tokenEqual(got, s.deps.Token) {
+		return true
+	}
+	return allowReadonly && s.deps.ReadonlyToken != "" && tokenEqual(got, s.deps.ReadonlyToken)
+}
+
+// tokenEqual compares two tokens in constant time, independent of length.
+func tokenEqual(got, want string) bool {
+	g := sha256.Sum256([]byte(got))
+	w := sha256.Sum256([]byte(want))
+	return subtle.ConstantTimeCompare(g[:], w[:]) == 1
+}
+
+func unauthorized(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Bearer realm="socksgate"`)
+	http.Error(w, "unauthorized", http.StatusUnauthorized)
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
@@ -201,6 +266,30 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleUpstreams(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, s.deps.Runtime.Upstreams())
+}
+
+// handleMonitor serves a compact snapshot for monitoring systems.
+func (s *Server) handleMonitor(w http.ResponseWriter, _ *http.Request) {
+	st := s.deps.Runtime.Status()
+	healthy := 0
+	for _, u := range st.Upstreams {
+		if u.Healthy {
+			healthy++
+		}
+	}
+	writeJSON(w, MonitorStatus{
+		Ready:         s.deps.Runtime.Ready(),
+		Version:       st.Version,
+		UptimeSeconds: st.UptimeSeconds,
+		Upstreams: UpstreamSummary{
+			Total:   len(st.Upstreams),
+			Healthy: healthy,
+			Down:    len(st.Upstreams) - healthy,
+		},
+		Socks:   st.Socks,
+		Process: st.Process,
+		EBPF:    st.EBPF,
+	})
 }
 
 type flowsResponse struct {
@@ -350,7 +439,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.deps.GUI {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintln(w, "socksgate API: /api/v1/status, /api/openapi.yaml, /api/docs")
+		fmt.Fprintln(w, "socksgate API: /api/v1/status, /api/v1/monitor, /metrics, /api/openapi.yaml, /api/docs")
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

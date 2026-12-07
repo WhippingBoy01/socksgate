@@ -17,6 +17,10 @@ admin:
   listen: "127.0.0.1:9090"
   # Bearer token for /api and /metrics. Set it if the listener is exposed.
   token: ""
+  # Optional second token that can only read the monitoring endpoints
+  # (status, upstreams, flows, monitor, metrics) - never the configuration.
+  # Requires token to be set.
+  readonly_token: ""
   gui: true
 
 sniff:

@@ -1,12 +1,16 @@
 openapi: 3.0.3
 info:
   title: socksgate API
-  version: 0.3.0
+  version: 0.4.0
   description: |
-    Control API for the socksgate transparent SOCKS5 gateway.
+    Control and monitoring API for the socksgate transparent SOCKS5 gateway.
 
     Authentication: when `admin.token` is configured, send
     `Authorization: Bearer <token>` on every /api and /metrics request.
+    `admin.readonly_token` grants access to the read-only monitoring
+    endpoints (`/api/v1/status`, `/api/v1/upstreams`, `/api/v1/flows`,
+    `/api/v1/monitor` and `/metrics`) but not to the configuration
+    endpoints.
 
     Configuration updates: `PUT /api/v1/config` validates the document,
     optionally persists it to disk and hot-applies upstream-related sections
@@ -93,6 +97,19 @@ paths:
                   truncated: {type: boolean}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '500': {$ref: '#/components/responses/Error'}
+  /api/v1/monitor:
+    get:
+      summary: Compact monitoring snapshot
+      description: |
+        Aggregated health, connection, process and eBPF counters for
+        monitoring systems. Available to read-only tokens.
+      responses:
+        '200':
+          description: Monitor status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MonitorStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
   /api/v1/config:
     get:
       summary: Current configuration as YAML (secrets redacted)
@@ -218,6 +235,22 @@ components:
         checks_failed: {type: integer}
         dials: {type: integer}
         dial_failures: {type: integer}
+    UpstreamSummary:
+      type: object
+      properties:
+        total: {type: integer}
+        healthy: {type: integer}
+        down: {type: integer}
+    MonitorStatus:
+      type: object
+      properties:
+        ready: {type: boolean, description: At least one upstream is healthy}
+        version: {type: string}
+        uptime_seconds: {type: number}
+        upstreams: {$ref: '#/components/schemas/UpstreamSummary'}
+        socks: {$ref: '#/components/schemas/SocksMetrics'}
+        process: {$ref: '#/components/schemas/ProcessStats'}
+        ebpf: {$ref: '#/components/schemas/EBPFStats'}
     SocksMetrics:
       type: object
       properties:

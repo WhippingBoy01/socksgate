@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-07
+
+### Added
+- Read-only monitoring API: `admin.readonly_token` grants access to
+  `/api/v1/status`, `/api/v1/upstreams`, `/api/v1/flows`, the new
+  `/api/v1/monitor` snapshot and `/metrics`, but never to the configuration
+  endpoints.
+- `/api/v1/monitor` returns a compact, stable payload for monitoring systems
+  (readiness, upstream health summary, connection, process and eBPF counters).
+- Redesigned web UI: accessible tab navigation with keyboard support, a
+  responsive dashboard layout, status pills, improved HiDPI charts with area
+  fills, light/dark themes that follow the system preference, and a two-step
+  confirmation before applying configuration changes.
+
+### Changed
+- The GUI uses a system sans-serif stack for prose and tabular numerals for
+  metrics; configuration output is clearly marked as valid or invalid.
+- Bearer tokens are compared by SHA-256 digest in constant time, so the
+  comparison no longer depends on the token length.
+
+### Security
+- Added `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` and
+  `Permissions-Policy` response headers.
+- The read-only token is redacted from configuration documents like other
+  secrets, and `admin.readonly_token` is rejected unless `admin.token` is set.
+
 ## [0.3.0] - 2026-12-06
 
 ### Added

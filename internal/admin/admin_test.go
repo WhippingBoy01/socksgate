@@ -114,6 +114,59 @@ func TestNoTokenMeansOpen(t *testing.T) {
 	}
 }
 
+func TestReadonlyToken(t *testing.T) {
+	rt := newFake()
+	h := New(Deps{Runtime: rt, Token: "admin", ReadonlyToken: "monitor"}).Handler()
+
+	// The read-only token reaches every monitoring endpoint.
+	for _, path := range []string{"/api/v1/status", "/api/v1/upstreams", "/api/v1/flows", "/api/v1/monitor", "/metrics"} {
+		if w := do(t, h, "GET", path, "", "monitor"); w.Code != http.StatusOK {
+			t.Errorf("readonly GET %s: code = %d, want 200", path, w.Code)
+		}
+	}
+	// It cannot read or write the configuration.
+	for _, tc := range []struct{ method, path, body string }{
+		{"GET", "/api/v1/config", ""},
+		{"PUT", "/api/v1/config", `{"yaml":"x"}`},
+		{"POST", "/api/v1/config/validate", `{"yaml":"x"}`},
+	} {
+		if w := do(t, h, tc.method, tc.path, tc.body, "monitor"); w.Code != http.StatusUnauthorized {
+			t.Errorf("readonly %s %s: code = %d, want 401", tc.method, tc.path, w.Code)
+		}
+	}
+	// The main token still works everywhere.
+	if w := do(t, h, "GET", "/api/v1/config", "", "admin"); w.Code != http.StatusOK {
+		t.Errorf("admin GET config: code = %d, want 200", w.Code)
+	}
+	if w := do(t, h, "PUT", "/api/v1/config", `{"yaml":"x"}`, "admin"); w.Code != http.StatusOK {
+		t.Errorf("admin PUT config: code = %d, want 200", w.Code)
+	}
+
+	// Without a configured read-only token it is rejected.
+	h = New(Deps{Runtime: rt, Token: "admin"}).Handler()
+	if w := do(t, h, "GET", "/api/v1/status", "", "monitor"); w.Code != http.StatusUnauthorized {
+		t.Errorf("unconfigured readonly token: code = %d, want 401", w.Code)
+	}
+}
+
+func TestMonitor(t *testing.T) {
+	h := New(Deps{Runtime: newFake()}).Handler()
+	w := do(t, h, "GET", "/api/v1/monitor", "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("code = %d, want 200", w.Code)
+	}
+	var m MonitorStatus
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Ready || m.Upstreams.Total != 1 || m.Upstreams.Healthy != 1 || m.Upstreams.Down != 0 {
+		t.Fatalf("unexpected monitor status: %+v", m)
+	}
+	if m.Version != "test" || m.Socks.Accepted != 3 {
+		t.Fatalf("unexpected monitor status: %+v", m)
+	}
+}
+
 func TestReadyz(t *testing.T) {
 	rt := newFake()
 	h := New(Deps{Runtime: rt}).Handler()
@@ -231,7 +284,14 @@ func TestWriteRequiresJSONContentType(t *testing.T) {
 func TestSecurityHeaders(t *testing.T) {
 	h := New(Deps{Runtime: newFake()}).Handler()
 	w := do(t, h, "GET", "/healthz", "", "")
-	for _, name := range []string{"X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"} {
+	for _, name := range []string{
+		"X-Content-Type-Options",
+		"X-Frame-Options",
+		"Referrer-Policy",
+		"Cross-Origin-Opener-Policy",
+		"Cross-Origin-Resource-Policy",
+		"Permissions-Policy",
+	} {
 		if w.Header().Get(name) == "" {
 			t.Errorf("missing %s header", name)
 		}

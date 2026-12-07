@@ -65,6 +65,10 @@ type AdminConfig struct {
 	Listen string `yaml:"listen"`
 	// Token is an optional bearer token required for /api and /metrics.
 	Token string `yaml:"token"`
+	// ReadonlyToken is an optional bearer token that only grants access to
+	// the read-only monitoring endpoints (status, upstreams, flows, monitor
+	// and Prometheus metrics). It requires Token to be set.
+	ReadonlyToken string `yaml:"readonly_token"`
 	// GUI controls whether the web UI is served at /. It defaults to true.
 	GUI *bool `yaml:"gui"`
 }
@@ -200,6 +204,9 @@ func (c *Config) Validate() error {
 		if _, _, err := net.SplitHostPort(c.Admin.Listen); err != nil {
 			return fmt.Errorf("admin.listen: invalid address %q: %w", c.Admin.Listen, err)
 		}
+	}
+	if c.Admin.ReadonlyToken != "" && c.Admin.Token == "" {
+		return fmt.Errorf("admin.readonly_token requires admin.token")
 	}
 
 	if len(c.Upstreams) == 0 {

@@ -366,12 +366,17 @@ Set `admin.listen` to enable the embedded web UI and REST API:
 ```yaml
 admin:
   listen: "127.0.0.1:9090"
-  token: ""   # bearer token for /api and /metrics; set it if exposed
+  token: ""            # bearer token for /api and /metrics; set it if exposed
+  readonly_token: ""   # optional: monitoring-only token (requires token)
   gui: true
 ```
 
 When `admin.token` is set, send `Authorization: Bearer <token>` on every
-`/api/*` and `/metrics` request. `/healthz` and `/readyz` are always open.
+`/api/*` and `/metrics` request. `admin.readonly_token` is an optional second
+token that only grants access to the read-only monitoring endpoints
+(`/api/v1/status`, `/api/v1/upstreams`, `/api/v1/flows`, `/api/v1/monitor` and
+`/metrics`); it can never read or change the configuration. `/healthz` and
+`/readyz` are always open.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -380,6 +385,7 @@ When `admin.token` is set, send `Authorization: Bearer <token>` on every
 | GET | `/api/v1/status` | Version, uptime, interface, intercept address, upstreams, connection counters, process CPU/RAM/threads/goroutines/load, eBPF counters |
 | GET | `/api/v1/upstreams` | Per-upstream health, latency, counters and bytes |
 | GET | `/api/v1/flows` | Active redirect flows (filters below) |
+| GET | `/api/v1/monitor` | Compact monitoring snapshot: readiness, upstream summary, connection/process/eBPF counters |
 | GET | `/api/v1/config` | Current configuration as YAML (secrets redacted) |
 | PUT | `/api/v1/config` | Validate, optionally persist and hot-apply |
 | POST | `/api/v1/config/validate` | Validate without applying |
