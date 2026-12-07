@@ -92,7 +92,8 @@ the intercept address, so they are not redirected either.
 
 - Linux kernel **6.6+** (TCX).
 - Root or `CAP_BPF` + `CAP_NET_ADMIN` for the eBPF redirect.
-- `CAP_NET_RAW` for WireGuard upstreams (`SO_BINDTODEVICE`).
+- `CAP_NET_RAW` for upstreams bound to an interface (`SO_BINDTODEVICE`), i.e.
+  WireGuard upstreams and SOCKS5-through-WireGuard.
 - Go 1.25+ to build.
 - Optional: clang or Zig to recompile the eBPF object (a prebuilt object is
   included).
@@ -163,7 +164,7 @@ bin/socksgate -config config.yaml -check
 
 | Type        | Fields                    | Transport                                      |
 |-------------|---------------------------|------------------------------------------------|
-| `socks5`    | `url` (socks5://[user:pass@]host:port) | SOCKS5 CONNECT, domain passed to the provider |
+| `socks5`    | `url` (socks5://[user:pass@]host:port), optional `interface` | SOCKS5 CONNECT, domain passed to the provider; the connection to the provider is bound to `interface` when set |
 | `wireguard` | `interface`               | `SO_BINDTODEVICE` on an existing WG interface   |
 
 WireGuard interfaces are managed outside socksgate (`wg-quick`,
@@ -248,6 +249,28 @@ the TCX programs. The TCP sockets inside the tunnel use the WireGuard
 interface address, not the intercept address, so there is no loop even with
 several tunnels.
 
+### SOCKS5 through WireGuard tunnels
+
+A SOCKS5 upstream can be bound to an interface as well: the TCP connection to
+the SOCKS5 provider is then sent through that tunnel (`SO_BINDTODEVICE`). List
+the same provider once per tunnel and use `round_robin` to rotate connections
+evenly between them:
+
+```yaml
+upstreams:
+  - {name: socks-via-wg0, url: 'socks5://USER:PASS@provider:1080', interface: wg0}
+  - {name: socks-via-wg1, url: 'socks5://USER:PASS@provider:1080', interface: wg1}
+  - {name: socks-via-wg2, url: 'socks5://USER:PASS@provider:1080', interface: wg2}
+selection:
+  strategy: round_robin
+health:
+  probe: socks5
+```
+
+Each entry has its own health state, so a broken tunnel only removes that
+entry from the rotation. The same routing prerequisites apply: every interface
+needs a route to the SOCKS5 provider.
+
 ### UDP blocking
 
 `block_udp_ports` drops forwarded UDP to the listed destination ports on the
@@ -275,7 +298,8 @@ the client's real IP.
   `success_threshold`), an EWMA latency and a short cooldown after a failed
   data connection. Probes: `tcp` (connect to the SOCKS port), `socks5`
   (handshake), `connect` (full CONNECT to `target`). For WireGuard, `tcp` and
-  `connect` dial the probe target through the tunnel.
+  `connect` dial the probe target through the tunnel. A SOCKS5 upstream with
+  `interface` set probes through that interface as well.
 
 ## Run
 
@@ -372,11 +396,11 @@ admin:
 ```
 
 When `admin.token` is set, send `Authorization: Bearer <token>` on every
-`/api/*` and `/metrics` request. `admin.readonly_token` is an optional second
+`/api/v1/*` and `/metrics` request. `admin.readonly_token` is an optional second
 token that only grants access to the read-only monitoring endpoints
 (`/api/v1/status`, `/api/v1/upstreams`, `/api/v1/flows`, `/api/v1/monitor` and
-`/metrics`); it can never read or change the configuration. `/healthz` and
-`/readyz` are always open.
+`/metrics`); it can never read or change the configuration. `/healthz`,
+`/readyz`, `/api/openapi.yaml` and `/api/docs` are always open.
 
 | Method | Path | Description |
 |--------|------|-------------|

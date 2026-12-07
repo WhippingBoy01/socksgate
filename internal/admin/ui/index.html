@@ -595,6 +595,7 @@ function renderUpstreams(list) {
     let addr = u.interface || '';
     if (u.kind !== 'wireguard') {
       addr = (u.addresses && u.addresses.length) ? u.addresses.join(', ') : (u.server || '');
+      if (u.interface) addr += ' via ' + u.interface;
     }
     td(tr, addr, 'mono');
 

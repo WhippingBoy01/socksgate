@@ -1,16 +1,16 @@
 openapi: 3.0.3
 info:
   title: socksgate API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     Control and monitoring API for the socksgate transparent SOCKS5 gateway.
 
     Authentication: when `admin.token` is configured, send
-    `Authorization: Bearer <token>` on every /api and /metrics request.
+    `Authorization: Bearer <token>` on every /api/v1 and /metrics request.
     `admin.readonly_token` grants access to the read-only monitoring
     endpoints (`/api/v1/status`, `/api/v1/upstreams`, `/api/v1/flows`,
     `/api/v1/monitor` and `/metrics`) but not to the configuration
-    endpoints.
+    endpoints. /healthz, /readyz, /api/openapi.yaml and /api/docs are open.
 
     Configuration updates: `PUT /api/v1/config` validates the document,
     optionally persists it to disk and hot-applies upstream-related sections
@@ -221,9 +221,10 @@ components:
         addresses:
           type: array
           items: {type: string}
-        interface: {type: string}
+        interface: {type: string, description: WireGuard tunnel, or the egress interface of a SOCKS5 upstream}
         weight: {type: integer}
         priority: {type: integer}
+        group: {type: string}
         healthy: {type: boolean}
         checked: {type: boolean}
         latency_ms: {type: number}
@@ -257,6 +258,7 @@ components:
         accepted: {type: integer}
         active: {type: integer}
         upstream_failures: {type: integer}
+        rejected: {type: integer}
         client_to_upstream_bytes: {type: integer}
         upstream_to_client_bytes: {type: integer}
     ProcessStats:

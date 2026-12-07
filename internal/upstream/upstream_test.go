@@ -30,6 +30,17 @@ func TestNewEndpoint(t *testing.T) {
 	}
 }
 
+func TestDialerBindsInterface(t *testing.T) {
+	ep := &Endpoint{Interface: "wg0"}
+	if ep.dialer().Control == nil {
+		t.Fatal("dialer should bind to the interface")
+	}
+	ep.Interface = ""
+	if ep.dialer().Control != nil {
+		t.Fatal("dialer should not bind without an interface")
+	}
+}
+
 func TestDialHost(t *testing.T) {
 	wg := &Endpoint{Kind: KindWireGuard}
 	proxy := &Endpoint{Kind: KindSOCKS5}

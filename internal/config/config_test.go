@@ -84,6 +84,22 @@ func TestUnknownField(t *testing.T) {
 	}
 }
 
+func TestSocks5ThroughInterface(t *testing.T) {
+	const doc = `
+upstreams:
+  - {name: via-wg0, url: 'socks5://h:1080', interface: wg0}
+  - {name: via-wg1, url: 'socks5://h:1080', interface: wg1}
+selection: {strategy: round_robin}
+`
+	cfg, err := Load([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Upstreams[0].Interface != "wg0" || cfg.Upstreams[1].Interface != "wg1" {
+		t.Errorf("interfaces = %q / %q", cfg.Upstreams[0].Interface, cfg.Upstreams[1].Interface)
+	}
+}
+
 func TestAdminTokens(t *testing.T) {
 	cfg, err := Load([]byte(minimal + "admin: {listen: '127.0.0.1:9090', token: main, readonly_token: ro}"))
 	if err != nil {

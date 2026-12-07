@@ -4,7 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-07
+
+### Added
+- SOCKS5 upstreams accept an `interface:` field, so the connection to the
+  SOCKS5 provider egresses through a WireGuard tunnel. Listing the same proxy
+  once per tunnel with `selection.strategy: round_robin` rotates connections
+  across the tunnels.
 
 ## [0.4.0] - 2026-12-07
 

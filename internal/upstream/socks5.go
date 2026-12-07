@@ -50,6 +50,17 @@ func replyCodeName(code byte) string {
 	}
 }
 
+// dialer returns the dialer used to reach the upstream SOCKS5 server. When
+// Interface is set (for example a WireGuard tunnel), the socket is bound to
+// it, so the connection to the proxy egresses through that interface.
+func (e *Endpoint) dialer() *net.Dialer {
+	d := &net.Dialer{KeepAlive: 30 * time.Second}
+	if e.Interface != "" {
+		d.Control = bindToDevice(e.Interface)
+	}
+	return d
+}
+
 // dialServer connects to one of the upstream's addresses. All pinned
 // addresses are raced with a 250 ms stagger (happy-eyeballs style): a dead
 // first address cannot consume the whole timeout, and the first successful
@@ -67,8 +78,9 @@ func (e *Endpoint) dialServer(ctx context.Context, timeout time.Duration) (net.C
 	if len(addrs) > 8 {
 		addrs = addrs[:8]
 	}
+	d := e.dialer()
 	if len(addrs) == 1 {
-		return (&net.Dialer{KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp", addrs[0])
+		return d.DialContext(ctx, "tcp", addrs[0])
 	}
 
 	dialCtx, cancel := context.WithCancel(ctx)
@@ -91,7 +103,7 @@ func (e *Endpoint) dialServer(ctx context.Context, timeout time.Duration) (net.C
 				case <-timer.C:
 				}
 			}
-			conn, err := (&net.Dialer{KeepAlive: 30 * time.Second}).DialContext(dialCtx, "tcp", addr)
+			conn, err := d.DialContext(dialCtx, "tcp", addr)
 			if err == nil {
 				cancel()
 			}

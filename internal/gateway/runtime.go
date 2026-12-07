@@ -264,6 +264,9 @@ func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec
 			if err != nil {
 				return nil, err
 			}
+			// Optionally bind the connection to the SOCKS5 provider to an
+			// interface (e.g. a WireGuard tunnel).
+			ep.Interface = u.Interface
 		}
 		ep.Priority = u.Priority
 		ep.Group = u.Group

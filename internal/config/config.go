@@ -94,7 +94,9 @@ type UpstreamConfig struct {
 	// URL is the SOCKS5 URL for type socks5, e.g.
 	// socks5://user:pass@proxy.example.com:1080
 	URL string `yaml:"url"`
-	// Interface is the WireGuard interface for type wireguard, e.g. wg0.
+	// Interface is the WireGuard interface for type wireguard (e.g. wg0).
+	// For type socks5 it optionally binds the connection to the SOCKS5
+	// server to that interface, so the proxy is reached through the tunnel.
 	Interface string `yaml:"interface"`
 	// Weight is the relative share when load balancing (default 1).
 	Weight int `yaml:"weight"`
@@ -245,9 +247,6 @@ func (c *Config) Validate() error {
 			}
 			if parsed.Hostname() == "" || parsed.Port() == "" {
 				return fmt.Errorf("upstream %q: url must contain host and port", u.Name)
-			}
-			if u.Interface != "" {
-				return fmt.Errorf("upstream %q: interface is only valid for type wireguard", u.Name)
 			}
 		case "wireguard":
 			if u.Interface == "" {

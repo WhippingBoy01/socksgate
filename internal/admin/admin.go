@@ -172,11 +172,10 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
+	// #nosec G118 -- the request context is cancelled while the server
+	// drains, so shutdown needs a fresh context.
 	go func() {
 		<-ctx.Done()
-		// A fresh context is intentional: request contexts are already
-		// cancelled while the server drains.
-		// #nosec G118 -- fresh context is required during shutdown.
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {

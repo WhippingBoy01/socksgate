@@ -60,6 +60,16 @@ upstreams:
       probe: connect
       target: 9.9.9.9:443
 
+  # SOCKS5 through WireGuard: the connection to the SOCKS5 provider is bound
+  # to the interface. List the same proxy once per tunnel and use
+  # selection.strategy: round_robin to rotate strictly between them.
+  # - name: socks-via-wg0
+  #   url: socks5://USER:PASSWORD@provider.example.com:1080
+  #   interface: wg0
+  # - name: socks-via-wg1
+  #   url: socks5://USER:PASSWORD@provider.example.com:1080
+  #   interface: wg1
+
 routing:
   # First matching rule wins. Fields in a rule are ANDed; values in a list
   # are ORed. src = client IP/CIDR, dst = original destination, domains =
