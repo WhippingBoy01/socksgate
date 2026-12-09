@@ -251,6 +251,13 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 }
 
 func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec, localIPs []net.IP, logger *slog.Logger) (*upstream.Pool, error) {
+	peerEndpoint := make(map[string]string, len(cfg.WireGuard))
+	for _, tunnel := range cfg.WireGuard {
+		if len(tunnel.Peers) > 0 {
+			peerEndpoint[tunnel.Interface] = tunnel.Peers[0].Endpoint
+		}
+	}
+
 	endpoints := make([]*upstream.Endpoint, 0, len(cfg.Upstreams))
 	for _, u := range cfg.Upstreams {
 		h := cfg.HealthFor(u)
@@ -267,6 +274,7 @@ func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec
 		var err error
 		if u.Type == "wireguard" {
 			ep = upstream.NewInterfaceEndpoint(u.Name, u.Interface, u.Weight, opts)
+			ep.PeerEndpoint = peerEndpoint[u.Interface]
 			if _, err := net.InterfaceByName(u.Interface); err != nil {
 				logger.Warn("wireguard interface not found; connections will fail until it exists",
 					"interface", u.Interface, "error", err)

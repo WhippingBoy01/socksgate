@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -243,5 +244,34 @@ upstreams:
 	}
 	if rt.Pool() != before {
 		t.Fatal("pool changed after a failed update")
+	}
+}
+
+func TestBuildPoolPeerEndpoint(t *testing.T) {
+	cfg := mustConfig(t, `
+wireguard:
+  - name: wg-test
+    private_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    address: ["10.0.0.1/32"]
+    peers:
+      - public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        endpoint: "198.51.100.7:51820"
+        allowed_ips: ["0.0.0.0/0"]
+upstreams:
+  - {name: wg, type: wireguard, interface: wg-test}
+`)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	pool, err := buildPool(context.Background(), cfg,
+		[]listenerSpec{{ip: net.ParseIP("127.0.0.1"), port: 15001}},
+		[]net.IP{net.ParseIP("127.0.0.1")}, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snaps := pool.Snapshots()
+	if len(snaps) != 1 {
+		t.Fatalf("upstreams = %d", len(snaps))
+	}
+	if snaps[0].PeerEndpoint != "198.51.100.7:51820" {
+		t.Fatalf("peer endpoint = %q", snaps[0].PeerEndpoint)
 	}
 }

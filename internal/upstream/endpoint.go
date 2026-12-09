@@ -34,6 +34,8 @@ type Endpoint struct {
 	Hostname  string // configured SOCKS5 host name (may be a FQDN)
 	Server    string // SOCKS5 address as configured
 	Interface string // WireGuard interface name
+	// PeerEndpoint is the WireGuard peer endpoint (informational).
+	PeerEndpoint string
 	// addrs are pinned IP:port addresses resolved once at startup. When
 	// empty, Server is resolved by the host resolver on each dial.
 	addrs  []string
@@ -223,6 +225,7 @@ type Snapshot struct {
 	Server        string   `json:"server,omitempty"`
 	Addresses     []string `json:"addresses,omitempty"`
 	Interface     string   `json:"interface,omitempty"`
+	PeerEndpoint  string   `json:"peer_endpoint,omitempty"`
 	Weight        int      `json:"weight"`
 	Priority      int      `json:"priority"`
 	Group         string   `json:"group,omitempty"`
@@ -251,6 +254,7 @@ func (e *Endpoint) Snapshot() Snapshot {
 		Server:        e.Server,
 		Addresses:     append([]string(nil), e.addrs...),
 		Interface:     e.Interface,
+		PeerEndpoint:  e.PeerEndpoint,
 		Weight:        e.Weight,
 		Priority:      e.Priority,
 		Group:         e.Group,

@@ -1189,8 +1189,9 @@ function refreshPath(animate) {
     p.nodes[2].sub.textContent = 'listener';
     p.nodes[3].title.textContent = u.name;
     p.nodes[3].sub.textContent = u.kind === 'wireguard'
-      ? 'wireguard · ' + (u.interface || '?')
-      : 'socks5 · ' + ((u.addresses && u.addresses[0]) || u.server || '?');
+      ? 'wireguard · ' + (u.peer_endpoint || u.interface || '?')
+      : 'socks5 · ' + (u.hostname || ((u.addresses && u.addresses[0]) || u.server || '?')) +
+        (u.interface ? ' via ' + u.interface : '');
     p.nodes[4].sub.textContent = 'destination';
 
     p.links[0].textContent = '';

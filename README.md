@@ -200,6 +200,10 @@ bin/socksgate -config config.yaml -check
 | `socks5`    | `url` (socks5://[user:pass@]host:port), optional `interface` | SOCKS5 CONNECT, domain passed to the provider; the connection to the provider is bound to `interface` when set |
 | `wireguard` | `interface`               | `SO_BINDTODEVICE` on a WG interface (managed here or externally) |
 
+The web UI shows the configured provider FQDN for SOCKS5 upstreams (plus
+`via <interface>` when the connection is bound to a tunnel) and the peer
+endpoint for WireGuard upstreams.
+
 WireGuard interfaces are managed outside socksgate (`wg-quick`,
 NetworkManager, ...). socksgate deliberately does not create interfaces or
 modify routes; it only pins its outgoing sockets to the interface, so the

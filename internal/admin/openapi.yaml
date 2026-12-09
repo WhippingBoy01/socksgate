@@ -222,6 +222,7 @@ components:
         version: {type: string}
         uptime_seconds: {type: number}
         interface: {type: string}
+        peer_endpoint: {type: string, description: WireGuard peer endpoint}
         intercept_addr: {type: string}
         upstreams:
           type: array
