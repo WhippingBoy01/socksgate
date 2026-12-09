@@ -417,11 +417,6 @@
           <div id="legend-cpu" class="legend"></div>
         </div>
         <div class="card chart-card">
-          <div class="chart-title"><span class="label">Per-core CPU</span><span class="unit">%</span></div>
-          <canvas id="chart-cores" aria-label="Per-core CPU chart" role="img"></canvas>
-          <div id="legend-cores" class="legend"></div>
-        </div>
-        <div class="card chart-card">
           <div class="chart-title"><span class="label">Process memory</span><span class="unit">MiB</span></div>
           <canvas id="chart-mem" aria-label="Process memory chart" role="img"></canvas>
           <div id="legend-mem" class="legend"></div>
@@ -1189,7 +1184,7 @@ function renderLegend(id, series, format) {
     const val = document.createElement('span');
     val.className = 'val';
     const last = s.values.length ? s.values[s.values.length - 1] : 0;
-    val.textContent = format(last);
+    val.textContent = (s.format || format)(last);
     item.append(swatch, name, val);
     el.append(item);
   }
@@ -1213,20 +1208,29 @@ function refreshGraphs() {
   renderLegend('legend-latency', latency, (v) => fmtNum(v) + ' ms');
   renderLegend('legend-rate', rate, (v) => fmtNum(v) + ' MiB/s');
 
-  const coreSeries = [...state.coreHistory.entries()]
-    .sort((a, b) => Number(a[0]) - Number(b[0]))
-    .map(([cpu, values], i) => ({ name: 'cpu' + cpu, color: CHART_COLORS[i % CHART_COLORS.length], values }));
-  drawChart($('chart-cores'), coreSeries);
-  renderLegend('legend-cores', coreSeries, (v) => fmtNum(v) + ' %');
-
-  const cpu = [{ name: 'process', color: CHART_COLORS[0], values: state.procHistory.cpu }];
+  const coreEntries = [...state.coreHistory.entries()].sort((a, b) => Number(a[0]) - Number(b[0]));
+  const coreSeries = coreEntries.map(([cpu, values], i, all) => ({
+    name: 'cpu' + cpu,
+    color: 'hsl(' + Math.round((i * 360) / Math.max(all.length, 1)) + ' 72% 62%)',
+    width: 1.2,
+    values,
+  }));
+  const cpu = [
+    {
+      name: 'process',
+      color: CHART_COLORS[0],
+      width: 2.6,
+      values: state.procHistory.cpu,
+      format: (v) => fmtNum(v) + ' % · ' + (v / 100).toFixed(1) + ' / ' + state.cpus + ' cores',
+    },
+    ...coreSeries,
+  ];
   const mem = [{ name: 'rss', color: CHART_COLORS[1], values: state.procHistory.rss }];
   const udp = [{ name: 'dropped', color: CHART_COLORS[3], values: state.udpHistory }];
   drawChart($('chart-cpu'), cpu);
   drawChart($('chart-mem'), mem);
   drawChart($('chart-udp'), udp);
-  renderLegend('legend-cpu', cpu, (v) => fmtNum(v) + ' % · ' + (v / 100).toFixed(1) +
-    ' / ' + state.cpus + ' cores · load ' + fmtNum(state.load1));
+  renderLegend('legend-cpu', cpu, (v) => fmtNum(v) + ' %');
   renderLegend('legend-mem', mem, (v) => fmtNum(v) + ' MiB');
   renderLegend('legend-udp', udp, (v) => fmtNum(v) + ' pkt/s');
 }
@@ -1500,7 +1504,7 @@ $('theme-toggle').addEventListener('click', () => {
 // Redraw charts on container resize without throttling.
 if (window.ResizeObserver) {
   const ro = new ResizeObserver(() => refreshGraphs());
-  for (const id of ['chart-latency', 'chart-rate', 'chart-cpu', 'chart-cores', 'chart-mem', 'chart-udp']) ro.observe($(id));
+  for (const id of ['chart-latency', 'chart-rate', 'chart-cpu', 'chart-mem', 'chart-udp']) ro.observe($(id));
 }
 
 renderIconLegend();
