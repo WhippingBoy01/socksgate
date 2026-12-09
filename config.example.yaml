@@ -22,6 +22,10 @@ admin:
   # Requires token to be set.
   readonly_token: ""
   gui: true
+  # HTTPS is automatic on non-loopback addresses. Override with on/off:
+  # tls: auto
+  # tls_cert: /etc/socksgate/server.crt
+  # tls_key: /etc/socksgate/server.key
 
 sniff:
   # Recover the host name from TLS SNI / HTTP Host and send it to the upstream

@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.6.0] - 2026-12-09
+
+### Added
+- Managed WireGuard tunnels: the `wireguard:` section creates, configures
+  (netlink + wgctrl) and deletes interfaces, with the interface name derived
+  from the tunnel name and policy-route tables/priorities allocated
+  automatically.
+- Sampled UDP event log with per-port details and DNS question names
+  (`/api/v1/udp-events`, Flows page).
+- Optional eBPF UDP blocking (`block_udp_ports`).
+- Routing rules by source, destination, sniffed domain, TCP port or DSCP,
+  with upstream groups and a fallback group.
+- Sticky upstream selection (`selection.strategy: sticky`, `sticky_ttl`).
+- Flow filters for routing group and domain; flows show the chosen group.
+- Per-upstream dial latency in addition to the health-probe RTT.
+- Admin HTTPS (TLS 1.2+) with an explicit certificate or an in-memory
+  self-signed fallback; `admin.tls` defaults to auto (HTTPS on non-loopback).
+- Concurrent-connection cap derived from memory and `RLIMIT_NOFILE`.
+- Hardened systemd unit, release workflow with SBOM and provenance
+  attestation, nightly fuzzing, Dependabot and an in-app documentation page
+  at `/docs`.
+
+### Changed
+- Go 1.27 is required.
+- Static builds (`CGO_ENABLED=0`) and no absolute build paths in the eBPF
+  object.
+- The default health probe target is `9.9.9.9:443`, defined in the
+  configuration defaults.
+- Unset optional configuration fields are omitted from YAML output.
+- WireGuard MTU defaults to 1420 and persistent keepalive to 25 seconds.
+
+### Fixed
+- `block_udp_ports` was not passed to the eBPF datapath.
+- WireGuard upstreams dial the intercepted destination IP instead of resolving
+  sniffed host names locally.
+
+### Security
+- Strict validation of sniffed host names.
+- JSON content type required for API writes; CSP, HSTS and browser hardening
+  headers; Swagger UI pinned with Subresource Integrity.
+- The admin API refuses to start without a token on non-loopback addresses.
+- A warning is logged when the configuration file is readable by others.
+- `golang.org/x/sys` bumped for GO-2026-5024.
+
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and the project uses
 [Semantic Versioning](https://semver.org/).

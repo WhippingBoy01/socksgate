@@ -1,12 +1,16 @@
 package admin
 
 import (
+	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"socksgate/internal/redirect"
 	"socksgate/internal/socks"
@@ -363,5 +367,44 @@ func TestUDPEvents(t *testing.T) {
 	w := do(t, h, "GET", "/api/v1/udp-events?limit=5", "", "")
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "example.com") {
 		t.Fatalf("code = %d, body = %s", w.Code, w.Body.String())
+	}
+}
+
+func TestServeSelfSigned(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	srv := New(Deps{Runtime: newFake(), GUI: true, SelfSigned: true})
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ctx, ln) }()
+
+	client := &http.Client{
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+		Timeout:   5 * time.Second,
+	}
+	resp, err := client.Get("https://" + ln.Addr().String() + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("code = %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Strict-Transport-Security"); got == "" {
+		t.Error("missing HSTS header")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Serve: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("server did not stop")
 	}
 }

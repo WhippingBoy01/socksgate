@@ -29,7 +29,7 @@ import (
 )
 
 // version is overridden at release time with -X main.version=...
-var version = "0.5.0"
+var version = "0.6.0"
 
 func main() { os.Exit(run()) }
 
@@ -189,14 +189,19 @@ func run() int {
 				"addr", cfg.Admin.Listen, "hint", "bind to 127.0.0.1 or set admin.token")
 			return 1
 		}
+		adminHost, _, _ := net.SplitHostPort(cfg.Admin.Listen)
+		useTLS := cfg.Admin.TLSEnabled(adminHost)
 		adm := admin.New(admin.Deps{
 			Runtime:       runtime,
 			Token:         cfg.Admin.Token,
 			ReadonlyToken: cfg.Admin.ReadonlyToken,
 			GUI:           cfg.Admin.GUIEnabled(),
+			TLSCert:       cfg.Admin.TLSCert,
+			TLSKey:        cfg.Admin.TLSKey,
+			SelfSigned:    useTLS && cfg.Admin.TLSCert == "",
 		})
 		runServer("admin listener", func() error { return adm.Serve(ctx, adminLn) })
-		logger.Info("admin listener ready", "addr", adminLn.Addr().String(), "gui", cfg.Admin.GUIEnabled())
+		logger.Info("admin listener ready", "addr", adminLn.Addr().String(), "gui", cfg.Admin.GUIEnabled(), "tls", useTLS, "self_signed", useTLS && cfg.Admin.TLSCert == "")
 	}
 
 	select {

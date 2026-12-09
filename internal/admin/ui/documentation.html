@@ -207,6 +207,11 @@ upstreams:
 <p>Enable it with <code>admin.listen</code>. When <code>admin.token</code> is set, send
 <code>Authorization: Bearer &lt;token&gt;</code>. <code>admin.readonly_token</code> grants
 read-only access to status, upstreams, flows, monitor and metrics.</p>
+<p>HTTPS is enabled automatically when listening on a non-loopback address.
+<code>admin.tls</code> (<code>auto</code>/<code>true</code>/<code>false</code>) overrides
+that; <code>admin.tls_cert</code> and <code>admin.tls_key</code> use an existing
+certificate. Without one, a self-signed certificate is generated in memory and
+browsers will warn.</p>
 <table>
   <tr><th>Method</th><th>Path</th><th>Description</th></tr>
   <tr><td>GET</td><td><code>/healthz</code>, <code>/readyz</code></td><td>Liveness and readiness.</td></tr>

@@ -326,3 +326,38 @@ wireguard:
 		t.Fatal("expected an error for a too long derived interface name")
 	}
 }
+
+func TestAdminTLS(t *testing.T) {
+	on, off := true, false
+	tests := []struct {
+		name string
+		host string
+		tls  *bool
+		cert string
+		want bool
+	}{
+		{"auto localhost", "127.0.0.1", nil, "", false},
+		{"auto lan", "0.0.0.0", nil, "", true},
+		{"auto public", "192.0.2.1", nil, "", true},
+		{"forced off", "0.0.0.0", &off, "", false},
+		{"forced on", "127.0.0.1", &on, "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := AdminConfig{TLS: tt.tls, TLSCert: tt.cert}
+			if got := a.TLSEnabled(tt.host); got != tt.want {
+				t.Fatalf("TLSEnabled(%q) = %v, want %v", tt.host, got, tt.want)
+			}
+		})
+	}
+
+	if !(AdminConfig{TLS: &off, TLSCert: "c", TLSKey: "k"}).TLSEnabled("127.0.0.1") {
+		t.Fatal("an explicit certificate should enable TLS")
+	}
+	if _, err := Load([]byte(minimal + "admin: {listen: '127.0.0.1:9090', tls_cert: /tmp/c.pem}\n")); err == nil {
+		t.Fatal("expected an error for tls_cert without tls_key")
+	}
+	if _, err := Load([]byte(minimal + "admin: {tls_cert: /tmp/c.pem, tls_key: /tmp/k.pem}\n")); err == nil {
+		t.Fatal("expected an error for TLS without a listener")
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -125,6 +126,11 @@ type Deps struct {
 	// ReadonlyToken only authenticates the read-only monitoring endpoints.
 	ReadonlyToken string
 	GUI           bool
+	// TLSCert and TLSKey enable HTTPS when both are set.
+	TLSCert string
+	TLSKey  string
+	// SelfSigned generates an in-memory certificate when no cert/key is set.
+	SelfSigned bool
 }
 
 // Server is the admin HTTP server.
@@ -163,6 +169,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
@@ -196,7 +203,23 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			slog.Debug("admin shutdown", "error", err)
 		}
 	}()
-	err := srv.Serve(ln)
+	var err error
+	switch {
+	case s.deps.TLSCert != "" && s.deps.TLSKey != "":
+		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		err = srv.ServeTLS(ln, s.deps.TLSCert, s.deps.TLSKey)
+	case s.deps.SelfSigned:
+		cert, certErr := selfSignedCert()
+		if certErr != nil {
+			return fmt.Errorf("generate self-signed certificate: %w", certErr)
+		}
+		slog.Warn("admin API uses a self-signed certificate; browsers will warn",
+			"addr", ln.Addr().String(), "hint", "set admin.tls_cert/admin.tls_key or admin.tls: false")
+		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+		err = srv.ServeTLS(ln, "", "")
+	default:
+		err = srv.Serve(ln)
+	}
 	if err == http.ErrServerClosed {
 		return nil
 	}

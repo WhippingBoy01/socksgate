@@ -84,6 +84,31 @@ type AdminConfig struct {
 	ReadonlyToken string `yaml:"readonly_token"`
 	// GUI controls whether the web UI is served at /. It defaults to true.
 	GUI *bool `yaml:"gui,omitempty"`
+	// TLS switches HTTPS. Nil means auto: HTTPS when listening on a
+	// non-loopback address. Ignored when tls_cert/tls_key are set.
+	TLS *bool `yaml:"tls,omitempty"`
+	// TLSCert and TLSKey enable HTTPS with an existing certificate.
+	TLSCert string `yaml:"tls_cert,omitempty"`
+	TLSKey  string `yaml:"tls_key,omitempty"`
+}
+
+// TLSEnabled reports whether the admin server should use HTTPS for the
+// given listen host. Without an explicit certificate a self-signed one is
+// generated in memory.
+func (a AdminConfig) TLSEnabled(host string) bool {
+	if a.TLSCert != "" && a.TLSKey != "" {
+		return true
+	}
+	if a.TLS != nil {
+		return *a.TLS
+	}
+	if host == "" || host == "localhost" {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return false
+	}
+	return true
 }
 
 // GUIEnabled reports whether the web UI should be served.
@@ -300,6 +325,12 @@ func (c *Config) Validate() error {
 		if _, _, err := net.SplitHostPort(c.Admin.Listen); err != nil {
 			return fmt.Errorf("admin.listen: invalid address %q: %w", c.Admin.Listen, err)
 		}
+	}
+	if (c.Admin.TLSCert == "") != (c.Admin.TLSKey == "") {
+		return fmt.Errorf("admin.tls_cert and admin.tls_key must be set together")
+	}
+	if c.Admin.TLSCert != "" && c.Admin.Listen == "" {
+		return fmt.Errorf("admin.tls_cert requires admin.listen")
 	}
 	if c.Admin.ReadonlyToken != "" && c.Admin.Token == "" {
 		return fmt.Errorf("admin.readonly_token requires admin.token")

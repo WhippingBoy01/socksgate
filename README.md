@@ -476,7 +476,13 @@ admin:
   token: ""            # bearer token for /api and /metrics; set it if exposed
   readonly_token: ""   # optional: monitoring-only token (requires token)
   gui: true
+  # tls: auto          # auto = HTTPS on non-loopback; true/false overrides
+  # tls_cert: /etc/socksgate/server.crt
+  # tls_key: /etc/socksgate/server.key
 ```
+
+Without `tls_cert`/`tls_key`, a self-signed certificate is generated in memory
+when TLS is enabled, so browsers will show a certificate warning.
 
 When `admin.token` is set, send `Authorization: Bearer <token>` on every
 `/api/v1/*` and `/metrics` request. `admin.readonly_token` is an optional second
