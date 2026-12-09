@@ -119,6 +119,7 @@ func run() int {
 		InterceptIP:   interceptIP,
 		InterceptPort: interceptPort,
 		MaxFlows:      res.FlowEntries(),
+		BlockUDPPorts: cfg.BlockUDPPorts,
 		LocalIPs:      localIPs,
 	})
 	if err != nil {
@@ -126,7 +127,7 @@ func run() int {
 		return 1
 	}
 	defer redirector.Close()
-	logger.Info("eBPF redirect attached", "interface", iface.Name, "intercept", interceptAddr, "max_flows", res.FlowEntries())
+	logger.Info("eBPF redirect attached", "interface", iface.Name, "intercept", interceptAddr, "max_flows", res.FlowEntries(), "block_udp_ports", cfg.BlockUDPPorts)
 
 	metrics := socks.NewMetrics()
 	runtime, err := gateway.New(ctx, gateway.Options{

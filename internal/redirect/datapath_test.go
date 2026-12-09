@@ -379,3 +379,42 @@ func buildIPv6Packet() []byte {
 	copy(ip[24:40], net.ParseIP("2001:db8::2").To16())
 	return pkt
 }
+
+// TestUDPBlockWildcard checks that port 0 means "all forwarded UDP".
+func TestUDPBlockWildcard(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+	_ = rlimit.RemoveMemlock()
+
+	spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(objectELF))
+	if err != nil {
+		t.Fatal(err)
+	}
+	coll, err := ebpf.NewCollection(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer coll.Close()
+
+	interceptIP := net.ParseIP("192.0.2.10").To4()
+	if err := configureMaps(coll, Config{
+		Interface:     "lo",
+		InterceptIP:   interceptIP,
+		InterceptPort: 15001,
+		BlockUDPPorts: []uint16{0},
+		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
+	}, interceptIP); err != nil {
+		t.Fatal(err)
+	}
+
+	ingress := coll.Programs[progIngress]
+	pkt := buildUDPPacket(net.ParseIP("203.0.113.7").To4(), 4444, net.ParseIP("8.8.8.8").To4(), 53)
+	ret, _, err := ingress.Test(pkt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ret != 2 {
+		t.Fatalf("wildcard block: ret=%d, want TC_ACT_SHOT", ret)
+	}
+}
