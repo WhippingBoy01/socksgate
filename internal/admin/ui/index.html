@@ -152,9 +152,9 @@
   section[role="tabpanel"]:focus { outline: none; }
 
   .kpis {
-    display: grid; gap: 12px;
-    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px;
   }
+  .kpis .card { flex: 1 0 170px; min-width: 170px; }
   .card {
     background: var(--panel); border: 1px solid var(--border);
     border-radius: var(--radius); padding: 15px 16px; box-shadow: var(--shadow);
@@ -224,7 +224,6 @@
   .path-dot.run { animation: path-travel 1.2s linear infinite; }
   .path-icon { display: flex; justify-content: center; margin-bottom: 2px; color: var(--accent); }
   .path-icon svg { width: 14px; height: 14px; }
-  .path-test { padding: 1px 8px; font-size: 11px; }
   @keyframes path-travel {
     0% { left: 0; opacity: 1; }
     85% { opacity: 1; }
@@ -242,8 +241,8 @@
   .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .muted { color: var(--muted); }
   .mono { font-family: var(--font-mono); }
 
-  .charts { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
-  .chart-card { padding: 14px 16px 10px; }
+  .charts { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; }
+  .chart-card { flex: 1 0 300px; min-width: 300px; padding: 14px 16px 10px; }
   .chart-card .chart-title { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
   .chart-card .chart-title .label { color: var(--text-2); font-size: 12.5px; font-weight: 600; }
   .chart-card .chart-title .unit { color: var(--muted); font: 11px var(--font-mono); }
@@ -307,7 +306,6 @@
     #banner { margin: 12px 14px 0; }
     .token-field input { width: 130px; }
     .kpi .value { font-size: 22px; }
-    .charts { grid-template-columns: 1fr; }
     .endpoint .desc { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -362,6 +360,40 @@
 
 <main id="main">
   <section id="tab-overview" role="tabpanel" aria-labelledby="tab-btn-overview">
+    <div class="section">
+      <div class="section-head">
+        <h2>Graphs</h2>
+        <span class="hint">A sample every 5 s, last 10 min</span>
+      </div>
+      <div class="charts">
+        <div class="card chart-card">
+          <div class="chart-title"><span class="label">Latency</span><span class="unit">ms</span></div>
+          <canvas id="chart-latency" aria-label="Upstream latency chart" role="img"></canvas>
+          <div id="legend-latency" class="legend"></div>
+        </div>
+        <div class="card chart-card">
+          <div class="chart-title"><span class="label">Throughput</span><span class="unit">MiB/s</span></div>
+          <canvas id="chart-rate" aria-label="Upstream throughput chart" role="img"></canvas>
+          <div id="legend-rate" class="legend"></div>
+        </div>
+        <div class="card chart-card">
+          <div class="chart-title"><span class="label">Process CPU</span><span class="unit">%</span></div>
+          <canvas id="chart-cpu" aria-label="Process CPU chart" role="img"></canvas>
+          <div id="legend-cpu" class="legend"></div>
+        </div>
+        <div class="card chart-card">
+          <div class="chart-title"><span class="label">Process memory</span><span class="unit">MiB</span></div>
+          <canvas id="chart-mem" aria-label="Process memory chart" role="img"></canvas>
+          <div id="legend-mem" class="legend"></div>
+        </div>
+        <div class="card chart-card">
+          <div class="chart-title"><span class="label">UDP dropped</span><span class="unit">pkt/s</span></div>
+          <canvas id="chart-udp" aria-label="Dropped UDP packets per second" role="img"></canvas>
+          <div id="legend-udp" class="legend"></div>
+        </div>
+      </div>
+      <p class="muted" style="font-size:12px;margin:10px 2px 0">Throughput is derived from per-upstream byte counters, which are updated when a connection closes.</p>
+    </div>
     <div class="kpis">
       <div class="card kpi">
         <div class="label">Interface</div>
@@ -413,40 +445,6 @@
       <div id="path-cards" class="path-list"></div>
     </div>
 
-    <div class="section">
-      <div class="section-head">
-        <h2>Graphs</h2>
-        <span class="hint">A sample every 5 s, last 10 min</span>
-      </div>
-      <div class="charts">
-        <div class="card chart-card">
-          <div class="chart-title"><span class="label">Latency</span><span class="unit">ms</span></div>
-          <canvas id="chart-latency" aria-label="Upstream latency chart" role="img"></canvas>
-          <div id="legend-latency" class="legend"></div>
-        </div>
-        <div class="card chart-card">
-          <div class="chart-title"><span class="label">Throughput</span><span class="unit">MiB/s</span></div>
-          <canvas id="chart-rate" aria-label="Upstream throughput chart" role="img"></canvas>
-          <div id="legend-rate" class="legend"></div>
-        </div>
-        <div class="card chart-card">
-          <div class="chart-title"><span class="label">Process CPU</span><span class="unit">%</span></div>
-          <canvas id="chart-cpu" aria-label="Process CPU chart" role="img"></canvas>
-          <div id="legend-cpu" class="legend"></div>
-        </div>
-        <div class="card chart-card">
-          <div class="chart-title"><span class="label">Process memory</span><span class="unit">MiB</span></div>
-          <canvas id="chart-mem" aria-label="Process memory chart" role="img"></canvas>
-          <div id="legend-mem" class="legend"></div>
-        </div>
-        <div class="card chart-card">
-          <div class="chart-title"><span class="label">UDP dropped</span><span class="unit">pkt/s</span></div>
-          <canvas id="chart-udp" aria-label="Dropped UDP packets per second" role="img"></canvas>
-          <div id="legend-udp" class="legend"></div>
-        </div>
-      </div>
-      <p class="muted" style="font-size:12px;margin:10px 2px 0">Throughput is derived from per-upstream byte counters, which are updated when a connection closes.</p>
-    </div>
   </section>
 
   <section id="tab-flows" role="tabpanel" aria-labelledby="tab-btn-flows" hidden>
@@ -1115,15 +1113,9 @@ function ensurePathCards(list) {
     badge.className = 'badge idle';
     const group = document.createElement('span');
     group.className = 'badge idle';
-    const test = document.createElement('button');
-    test.type = 'button';
-    test.className = 'ghost path-test';
-    test.textContent = 'test';
-    test.title = 'Open a test connection through this upstream (9.9.9.9:443)';
-    test.addEventListener('click', () => runUpstreamTest(u.name, test));
     const stats = document.createElement('span');
     stats.className = 'path-stats mono muted';
-    head.append(name, badge, group, test, stats);
+    head.append(name, badge, group, stats);
 
     const track = document.createElement('div');
     track.className = 'path-track';
@@ -1170,19 +1162,6 @@ function ensurePathCards(list) {
   }
 }
 
-async function runUpstreamTest(name, btn) {
-  btn.disabled = true;
-  btn.textContent = 'testing...';
-  try {
-    await api('/api/v1/upstreams/test', { method: 'POST', body: JSON.stringify({ name }) });
-    await refreshStatus();
-  } catch (err) {
-    setBanner(err.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'test';
-  }
-}
 
 function refreshPath(animate) {
   const list = state.upstreams;
