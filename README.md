@@ -111,9 +111,39 @@ if available and `zig cc` otherwise. To use a Zig binary outside `PATH`:
 make ZIG=/path/to/zig build
 ```
 
+Install system-wide (binary, example config and systemd unit):
+
+```sh
+sudo make install
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin socksgate
+sudo chown -R socksgate:socksgate /etc/socksgate
+sudo systemctl daemon-reload && sudo systemctl enable --now socksgate
+```
+
+`make install` honours `PREFIX`, `BINDIR`, `SYSCONFDIR`, `SYSTEMD_UNIT_DIR` and
+`DESTDIR` (for packaging). It does not create users or enable services.
+`make uninstall` removes the binary and unit but keeps the configuration.
+
 Tagged releases (`v*`) are built by `.github/workflows/release.yml` for
 linux/amd64 and linux/arm64 with checksums, a CycloneDX SBOM and GitHub build
 provenance attestation.
+
+## Runtime dependencies
+
+socksgate is a static Go binary: no libc, and it calls no external programs
+(no `ip`, `wg`, `iptables` or `nft`).
+
+- Linux kernel 6.6+ with BPF, TCX and – for managed tunnels – WireGuard.
+- `CAP_BPF` + `CAP_NET_ADMIN` (root), plus `CAP_NET_RAW` for
+  `SO_BINDTODEVICE`.
+- `/proc` and `/sys/fs/cgroup` for automatic CPU, memory and interface
+  detection (optional; sensible fallbacks are used).
+- A YAML configuration file.
+
+Kernel support is probed by loading and attaching the eBPF programs (and by
+creating WireGuard links when configured). A version check alone would miss
+backports and missing kernel options, so failures are reported with hints
+instead.
 
 ## Resource tuning
 

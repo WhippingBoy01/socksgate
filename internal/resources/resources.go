@@ -27,6 +27,7 @@ type Info struct {
 	HostMemory     uint64 // host/container-visible RAM
 	MemAvailable   uint64 // MemAvailable, if known
 	MemSource      string // "cgroup" or "host"
+	Kernel         string // kernel release, e.g. 6.6.0-44-generic
 	MaxOpenFiles   uint64 // soft RLIMIT_NOFILE after Apply
 	MaxConnections int    // derived connection cap
 	GOMAXPROCS     int    // value in effect after Apply
@@ -80,6 +81,7 @@ func Detect() Info {
 	}
 
 	return Info{
+		Kernel:       kernelRelease(),
 		CPUs:         cpus,
 		HostCPUs:     hostCPUs,
 		MemoryBytes:  mem,
@@ -159,6 +161,7 @@ func (i Info) MemLimitString() string {
 // Attrs returns slog key/value pairs describing the detected resources.
 func (i Info) Attrs() []any {
 	return []any{
+		"kernel", i.Kernel,
 		"cpus", i.CPUs,
 		"host_cpus", i.HostCPUs,
 		"memory_mib", i.MemoryBytes >> 20,
@@ -171,6 +174,14 @@ func (i Info) Attrs() []any {
 }
 
 // ---- detection helpers ---------------------------------------------------
+
+func kernelRelease() string {
+	var uts unix.Utsname
+	if err := unix.Uname(&uts); err != nil {
+		return ""
+	}
+	return unix.ByteSliceToString(uts.Release[:])
+}
 
 func readFirst(paths ...string) (string, bool) {
 	for _, p := range paths {

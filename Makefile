@@ -6,6 +6,11 @@
 
 GO        ?= go
 VERSION   ?=
+PREFIX    ?= /usr/local
+BINDIR    ?= $(PREFIX)/bin
+SYSCONFDIR ?= /etc/socksgate
+SYSTEMD_UNIT_DIR ?= /usr/lib/systemd/system
+DESTDIR   ?=
 CLANG     ?= clang
 ZIG       ?= zig
 MULTIARCH := $(shell gcc -print-multiarch 2>/dev/null || echo x86_64-linux-gnu)
@@ -25,7 +30,7 @@ ifneq ($(VERSION),)
 LDFLAGS := -ldflags "-X main.version=$(VERSION)"
 endif
 
-.PHONY: all bpf build test test-ebpf vet clean
+.PHONY: all bpf build test test-ebpf vet clean install uninstall
 
 all: build
 
@@ -47,6 +52,21 @@ test-ebpf: bpf
 
 vet:
 	$(GO) vet ./...
+
+install: build
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(SYSCONFDIR) $(DESTDIR)$(SYSTEMD_UNIT_DIR)
+	install -m 0755 bin/socksgate $(DESTDIR)$(BINDIR)/socksgate
+	test -e $(DESTDIR)$(SYSCONFDIR)/config.yaml || install -m 0600 config.example.yaml $(DESTDIR)$(SYSCONFDIR)/config.yaml
+	install -m 0644 deploy/socksgate.service $(DESTDIR)$(SYSTEMD_UNIT_DIR)/socksgate.service
+	@echo "Installed. Create the service user and enable the unit:"
+	@echo "  useradd --system --no-create-home --shell /usr/sbin/nologin socksgate"
+	@echo "  chown -R socksgate:socksgate $(SYSCONFDIR)"
+	@echo "  systemctl daemon-reload && systemctl enable --now socksgate"
+
+uninstall:
+	rm -f $(DESTDIR)$(BINDIR)/socksgate
+	rm -f $(DESTDIR)$(SYSTEMD_UNIT_DIR)/socksgate.service
+	@echo "Kept $(SYSCONFDIR) (configuration and secrets)."
 
 clean:
 	rm -rf bin
