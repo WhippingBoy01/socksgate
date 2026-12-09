@@ -57,6 +57,24 @@ paths:
                 type: array
                 items: {$ref: '#/components/schemas/Upstream'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/upstreams/test:
+    post:
+      summary: Open and close a test connection through one upstream
+      description: Connects to 9.9.9.9:443 through the named upstream and closes it again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string}
+      responses:
+        '200': {description: Connection succeeded}
+        '400': {description: Missing or invalid name}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '502': {description: Connection failed}
   /api/v1/flows:
     get:
       summary: Active redirect flows

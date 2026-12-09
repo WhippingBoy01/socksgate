@@ -38,6 +38,7 @@ type Runtime interface {
 	ConfigDocument() (ConfigDocument, error)
 	ValidateConfig(yaml []byte) error
 	UpdateConfig(yaml []byte, persist bool) (UpdateResult, error)
+	TestUpstream(name string) error
 }
 
 // Status is the complete runtime state exposed by the API.
@@ -131,6 +132,7 @@ func New(deps Deps) *Server {
 	s.mux.HandleFunc("/readyz", s.handleReadyz)
 	s.mux.HandleFunc("/api/v1/status", s.authRead(s.handleStatus))
 	s.mux.HandleFunc("/api/v1/upstreams", s.authRead(s.handleUpstreams))
+	s.mux.HandleFunc("/api/v1/upstreams/test", s.auth(s.handleTestUpstream))
 	s.mux.HandleFunc("/api/v1/flows", s.authRead(s.handleFlows))
 	s.mux.HandleFunc("/api/v1/monitor", s.authRead(s.handleMonitor))
 	s.mux.HandleFunc("/api/v1/config", s.auth(s.handleConfig))
@@ -294,6 +296,30 @@ func (s *Server) handleMonitor(w http.ResponseWriter, _ *http.Request) {
 type flowsResponse struct {
 	Flows     []redirect.Flow `json:"flows"`
 	Truncated bool            `json:"truncated"`
+}
+
+func (s *Server) handleTestUpstream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.Name == "" {
+		http.Error(w, "name is required", http.StatusBadRequest)
+		return
+	}
+	if err := s.deps.Runtime.TestUpstream(req.Name); err != nil {
+		writeJSONStatus(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "name": req.Name})
 }
 
 func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {

@@ -350,6 +350,23 @@ func (p *Pool) RecordBytes(upstreamName string, up, down int64) {
 	}
 }
 
+// DialNamed connects through one specific upstream, bypassing selection.
+func (p *Pool) DialNamed(ctx context.Context, name, host string, port uint16) (net.Conn, error) {
+	for _, ep := range p.endpoints {
+		if ep.Name != name {
+			continue
+		}
+		conn, err := ep.DialContext(ctx, host, port, p.opts.DialTimeout)
+		if err != nil {
+			ep.recordDial(false, err)
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		ep.recordDial(true, nil)
+		return conn, nil
+	}
+	return nil, fmt.Errorf("upstream %q not found", name)
+}
+
 // DialContext connects to host:port through the best available upstream,
 // retrying other endpoints on failure. It returns the chosen upstream name.
 // originalIP is the destination from the intercepted packet; WireGuard

@@ -106,6 +106,18 @@ func (r *Runtime) Pool() *upstream.Pool {
 	return r.pool
 }
 
+// TestUpstream opens and closes one connection through the named upstream.
+// The fixed target keeps this from becoming a general-purpose connect API.
+func (r *Runtime) TestUpstream(name string) error {
+	ctx, cancel := context.WithTimeout(r.baseCtx, 15*time.Second)
+	defer cancel()
+	conn, err := r.switcher.DialNamed(ctx, name, "9.9.9.9", 443)
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
+
 // Ready reports whether at least one upstream is currently usable.
 func (r *Runtime) Ready() bool {
 	return r.Pool().HealthyCount() > 0

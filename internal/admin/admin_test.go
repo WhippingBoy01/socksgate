@@ -23,6 +23,8 @@ type fakeRuntime struct {
 	validateErr error
 	gotYAML     []byte
 	gotPersist  bool
+	testedName  string
+	testErr     error
 }
 
 func (f *fakeRuntime) Status() Status                 { return f.status }
@@ -39,6 +41,10 @@ func (f *fakeRuntime) ValidateConfig(yaml []byte) error {
 		return f.validateErr
 	}
 	return nil
+}
+func (f *fakeRuntime) TestUpstream(name string) error {
+	f.testedName = name
+	return f.testErr
 }
 func (f *fakeRuntime) UpdateConfig(yaml []byte, persist bool) (UpdateResult, error) {
 	f.gotYAML = yaml
@@ -312,5 +318,26 @@ func TestContentSecurityPolicy(t *testing.T) {
 	docs := do(t, h, "GET", "/api/docs", "", "").Header().Get("Content-Security-Policy")
 	if !strings.Contains(docs, "unpkg.com") {
 		t.Errorf("docs CSP = %q", docs)
+	}
+}
+
+func TestTestUpstream(t *testing.T) {
+	rt := newFake()
+	h := New(Deps{Runtime: rt}).Handler()
+
+	w := do(t, h, "POST", "/api/v1/upstreams/test", `{"name":"u1"}`, "")
+	if w.Code != http.StatusOK || rt.testedName != "u1" {
+		t.Fatalf("code = %d, tested = %q", w.Code, rt.testedName)
+	}
+
+	rt.testErr = fmt.Errorf("dial failed")
+	w = do(t, h, "POST", "/api/v1/upstreams/test", `{"name":"u1"}`, "")
+	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "dial failed") {
+		t.Fatalf("code = %d, body = %s", w.Code, w.Body.String())
+	}
+
+	w = do(t, h, "POST", "/api/v1/upstreams/test", `{}`, "")
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("code = %d, want 400 for a missing name", w.Code)
 	}
 }

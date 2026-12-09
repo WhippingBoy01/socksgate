@@ -57,6 +57,24 @@ func TestDialHost(t *testing.T) {
 	}
 }
 
+func TestDialNamed(t *testing.T) {
+	addr, _ := startFakeSocks(t, false, "", "", 0)
+	ep := &Endpoint{Name: "fake", Server: addr, healthy: true}
+	p := NewPool([]*Endpoint{ep}, Options{DialTimeout: time.Second})
+
+	conn, err := p.DialNamed(context.Background(), "fake", "example.com", 443)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	if snap := ep.Snapshot(); snap.Dials != 1 {
+		t.Fatalf("dials = %d, want 1", snap.Dials)
+	}
+	if _, err := p.DialNamed(context.Background(), "nope", "example.com", 443); err == nil {
+		t.Fatal("expected an error for an unknown upstream")
+	}
+}
+
 func TestRecordBytes(t *testing.T) {
 	ep := &Endpoint{Name: "x", healthy: true}
 	ep.RecordBytes(100, 200)
