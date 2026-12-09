@@ -26,6 +26,9 @@ var uiIndex []byte
 //go:embed ui/docs.html
 var docsHTML []byte
 
+//go:embed ui/documentation.html
+var documentationHTML []byte
+
 //go:embed openapi.yaml
 var openAPISpec []byte
 
@@ -144,6 +147,7 @@ func New(deps Deps) *Server {
 	s.mux.HandleFunc("/api/v1/config/validate", s.auth(s.handleValidateConfig))
 	s.mux.HandleFunc("/api/openapi.yaml", s.handleOpenAPI)
 	s.mux.HandleFunc("/api/docs", s.handleDocs)
+	s.mux.HandleFunc("/docs", s.handleDocumentation)
 	s.mux.HandleFunc("/metrics", s.authRead(s.handleMetrics))
 	s.mux.HandleFunc("/", s.handleIndex)
 	s.handler = securityHeaders(s.mux)
@@ -460,6 +464,14 @@ func (s *Server) handleDocs(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'none'; script-src https://unpkg.com 'unsafe-inline'; style-src https://unpkg.com 'unsafe-inline'; img-src https://unpkg.com data:; font-src https://unpkg.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.Write(docsHTML)
+}
+
+func (s *Server) handleDocumentation(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy",
+		"default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'")
+	w.Write(documentationHTML)
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {

@@ -270,6 +270,12 @@ func TestGUIAndDocs(t *testing.T) {
 	if w := do(t, h, "GET", "/api/openapi.yaml", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "openapi: 3.0.3") {
 		t.Fatalf("openapi: %d", w.Code)
 	}
+	if w := do(t, h, "GET", "/docs", "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "socksgate documentation") {
+		t.Fatalf("documentation: %d", w.Code)
+	}
+	if w := do(t, h, "GET", "/", "", ""); !strings.Contains(w.Body.String(), `href="/docs"`) {
+		t.Fatal("GUI has no documentation link")
+	}
 
 	h = New(Deps{Runtime: newFake(), GUI: false}).Handler()
 	if w := do(t, h, "GET", "/", "", ""); strings.Contains(w.Body.String(), "<title>socksgate</title>") {

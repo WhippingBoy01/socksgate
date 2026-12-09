@@ -92,7 +92,7 @@
     border: 1px solid var(--border-strong);
   }
   .brand .mark .hat { stroke: var(--text); }
-  .brand .mark .glasses { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 20%, transparent); }
+  .brand .mark .glasses { stroke: var(--globe); fill: color-mix(in srgb, var(--globe) 20%, transparent); }
   .brand .name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .brand .version { color: var(--muted); font: 12px var(--font-mono); white-space: nowrap; }
   .topbar .right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
@@ -108,6 +108,12 @@
   .live.error { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
   .live.error .dot { background: var(--bad); }
   .uptime { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .docs-link {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+    border: 1px solid var(--border); border-radius: 999px; color: var(--muted);
+    font-size: 12px; font-weight: 500; text-decoration: none; white-space: nowrap;
+  }
+  .docs-link:hover { color: var(--text); border-color: var(--accent); }
 
   .token-field { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
   .token-field input { width: 170px; }
@@ -368,6 +374,12 @@
   </nav>
   <div class="right">
     <span class="live" id="live" role="status"><span class="dot"></span><span id="live-text">connecting</span></span>
+    <a class="docs-link" href="/docs" title="Documentation">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5V5.5Z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20"/>
+      </svg>
+      Docs
+    </a>
     <span class="uptime" id="uptime"></span>
     <label class="token-field">Token
       <input id="token" type="password" placeholder="optional" autocomplete="off" spellcheck="false" aria-label="API bearer token">

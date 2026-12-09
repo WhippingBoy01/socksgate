@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>socksgate documentation</title>
+<style>
+  :root {
+    color-scheme: dark light;
+    --bg: #0b0d12; --panel: #12161e; --panel-2: #181d27; --border: #232a37;
+    --text: #e9edf4; --text-2: #b3bcca; --muted: #7f8998; --accent: #5eead4;
+    --bad: #fb7185; --warn: #fbbf24;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f8fb; --panel: #ffffff; --panel-2: #eef2f7; --border: #d8e0ea;
+      --text: #17202e; --text-2: #3d4a5c; --muted: #5f6b7c; --accent: #0f766e;
+      --bad: #cf222e; --warn: #9a6700;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 var(--sans); }
+  header {
+    position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px;
+    padding: 12px 22px; border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px);
+  }
+  header a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  header span { color: var(--muted); font-size: 13px; }
+  main { max-width: 1000px; margin: 0 auto; padding: 26px 22px 90px; }
+  h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: -.02em; }
+  h2 { margin: 42px 0 10px; padding-top: 20px; border-top: 1px solid var(--border); font-size: 20px; }
+  h3 { margin: 24px 0 6px; font-size: 15px; }
+  p, li { color: var(--text-2); }
+  code { font-family: var(--mono); font-size: .9em; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; overflow: auto; }
+  pre code { background: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 6px; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  a { color: var(--accent); }
+  .note { border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 7%, transparent); padding: 10px 14px; border-radius: 0 8px 8px 0; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
+  .toc a { display: inline-block; padding: 4px 11px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; font-size: 13px; color: var(--text-2); }
+  .toc a:hover { border-color: var(--accent); color: var(--text); }
+  .lead { font-size: 16px; color: var(--text-2); max-width: 75ch; }
+</style>
+</head>
+<body>
+<header><a href="/">← socksgate</a><span>documentation</span></header>
+<main>
+
+<h1>socksgate documentation</h1>
+<p class="lead">A transparent IPv4/TCP gateway that intercepts traffic with eBPF and relays it
+through a pool of SOCKS5 providers and WireGuard tunnels – without iptables,
+nftables or policy routing.</p>
+
+<ul class="toc">
+  <li><a href="#overview">Overview</a></li>
+  <li><a href="#quickstart">Quick start</a></li>
+  <li><a href="#config">Configuration</a></li>
+  <li><a href="#routing">Routing</a></li>
+  <li><a href="#upstreams">Upstreams</a></li>
+  <li><a href="#wireguard">WireGuard</a></li>
+  <li><a href="#api">API</a></li>
+  <li><a href="#debug">Debugging</a></li>
+  <li><a href="#troubleshooting">Troubleshooting</a></li>
+  <li><a href="#security">Security</a></li>
+</ul>
+
+<h2 id="overview">Overview</h2>
+<p>socksgate attaches TCX eBPF programs to the Ethernet interface. Forwarded TCP packets
+are rewritten to a local intercept listener; the original destination is kept in an
+eBPF flow table. The listener recovers that destination, optionally sniffs the TLS SNI
+or HTTP Host, picks an upstream and relays the connection. Replies are rewritten back
+to the original destination by the egress program.</p>
+<pre><code>client → eth0 ingress TCX → intercept listener → upstream pool → SOCKS5 / WireGuard → target
+              │ flow_map: original destination          │
+              └────────── eth0 egress TCX ← replies ────┘</code></pre>
+
+<h2 id="quickstart">Quick start</h2>
+<pre><code>make build
+sudo ./bin/socksgate -config config.yaml
+# validate only:
+./bin/socksgate -config config.yaml -check</code></pre>
+<p>Minimal configuration – only the upstreams are required:</p>
+<pre><code>upstreams:
+  - name: residential
+    url: socks5://user:pass@provider.example.com:1080
+  - name: tunnel
+    type: wireguard
+    interface: wg0</code></pre>
+<p>The interface, intercept address and port are detected automatically. Clients must
+route their traffic through the box; socksgate needs <code>CAP_BPF</code> +
+<code>CAP_NET_ADMIN</code> (root) and, for tunnels, <code>CAP_NET_RAW</code> (plus
+<code>CAP_PERFMON</code> on kernels whose verifier requires it).</p>
+
+<h2 id="config">Configuration</h2>
+<p>One YAML file; the name is arbitrary. Unknown fields are rejected.</p>
+<table>
+  <tr><th>Section</th><th>Purpose</th></tr>
+  <tr><td><code>log_level</code></td><td><code>debug</code>, <code>info</code>, <code>warn</code> or <code>error</code>.</td></tr>
+  <tr><td><code>admin</code></td><td>Optional HTTP API/UI: <code>listen</code>, <code>token</code>, <code>readonly_token</code>, <code>gui</code>.</td></tr>
+  <tr><td><code>block_udp_ports</code></td><td>Drop forwarded UDP to these ports (e.g. <code>443</code> to force QUIC onto TCP, <code>0</code> = all).</td></tr>
+  <tr><td><code>routing</code></td><td>Rules selecting upstream groups (see below).</td></tr>
+  <tr><td><code>sniff</code></td><td>Recover SNI/Host: <code>enabled</code>, <code>timeout</code>, <code>max_bytes</code>.</td></tr>
+  <tr><td><code>wireguard</code></td><td>Tunnels owned and managed by socksgate.</td></tr>
+  <tr><td><code>upstreams</code></td><td>SOCKS5 providers and/or WireGuard interfaces.</td></tr>
+  <tr><td><code>selection</code></td><td><code>strategy</code>, <code>max_attempts</code>, <code>allow_unhealthy</code>, <code>sticky_ttl</code>.</td></tr>
+  <tr><td><code>health</code></td><td>Probe interval, timeout, type, target and thresholds.</td></tr>
+  <tr><td><code>relay</code></td><td><code>dial_timeout</code>, <code>idle_timeout</code>.</td></tr>
+</table>
+
+<h2 id="routing">Routing</h2>
+<p>Put upstreams in groups and select a group per connection. The first matching rule
+wins; fields within a rule are ANDed, multiple values in one field are ORed.</p>
+<pre><code>upstreams:
+  - {name: residential, url: 'socks5://user:pass@provider:1080', group: youtube}
+  - {name: tunnel, type: wireguard, interface: wg0, group: default}
+
+routing:
+  - domains: [youtube.com, googlevideo.com, ytimg.com]
+    group: youtube
+  - src: ["192.168.0.0/16"]
+    group: default
+routing_fallback_group: default</code></pre>
+<table>
+  <tr><th>Field</th><th>Matches</th></tr>
+  <tr><td><code>src</code></td><td>Client address (IP or CIDR).</td></tr>
+  <tr><td><code>dst</code></td><td>Original destination (IP or CIDR).</td></tr>
+  <tr><td><code>domains</code></td><td>Sniffed host name, label suffix (needs <code>sniff.enabled</code>).</td></tr>
+  <tr><td><code>ports</code></td><td>Destination TCP port.</td></tr>
+  <tr><td><code>dscp</code></td><td>IPv4 DSCP value (0-63), e.g. set by a firewall.</td></tr>
+</table>
+<div class="note">DSCP is read from the SYN at TC ingress. If the marking firewall runs on the
+same host as socksgate, netfilter runs <em>after</em> TC ingress and the mark is not
+visible; mark on the sender or an upstream firewall (a Cisco FTD works).</div>
+
+<h2 id="upstreams">Upstreams</h2>
+<table>
+  <tr><th>Type</th><th>Fields</th><th>Transport</th></tr>
+  <tr><td><code>socks5</code></td><td><code>url</code>, optional <code>interface</code></td><td>SOCKS5 CONNECT; domain names are passed to the provider when sniffing found one.</td></tr>
+  <tr><td><code>wireguard</code></td><td><code>interface</code></td><td>Sockets bound to a WireGuard interface (<code>SO_BINDTODEVICE</code>), managed here or externally.</td></tr>
+</table>
+<p>Common fields: <code>weight</code> (weighted random share), <code>priority</code>
+(failover tier, lower first), <code>group</code> (routing group) and per-upstream
+<code>health</code> overrides.</p>
+<p>Selection strategies: <code>weighted_random</code>, <code>round_robin</code>,
+<code>least_latency</code> and <code>sticky</code> (one upstream per client IP for
+<code>sticky_ttl</code>). Failed dials are retried on other upstreams up to
+<code>max_attempts</code>.</p>
+
+<h2 id="wireguard">WireGuard</h2>
+<p>socksgate can create and own the interfaces itself. Listed interfaces are deleted
+on shutdown – do not also manage them with wg-quick.</p>
+<pre><code>wireguard:
+  - name: wg-dk
+    private_key: "&lt;base64 private key&gt;"
+    address: ["10.74.230.195/32"]
+    peers:
+      - public_key: "&lt;base64 public key&gt;"
+        endpoint: "relay.example.net:51820"
+        allowed_ips: ["0.0.0.0/0", "::/0"]
+    # interface: wg-dk                    # defaults to name (max 15 chars)
+    # mtu: 1420                           # default
+    # route: {table: 51820, rule_priority: 1000}  # auto-allocated by default
+    # route: {enabled: false}             # disable the policy route</code></pre>
+<p><code>persistent_keepalive</code> defaults to 25 seconds (0 disables). The policy route
+is enabled by default: socksgate installs a default route in its own table plus an
+<code>oif</code> rule, so only sockets bound to the interface use the tunnel.</p>
+
+<h2 id="api">API and web UI</h2>
+<p>Enable it with <code>admin.listen</code>. When <code>admin.token</code> is set, send
+<code>Authorization: Bearer &lt;token&gt;</code>. <code>admin.readonly_token</code> grants
+read-only access to status, upstreams, flows, monitor and metrics.</p>
+<table>
+  <tr><th>Method</th><th>Path</th><th>Description</th></tr>
+  <tr><td>GET</td><td><code>/healthz</code>, <code>/readyz</code></td><td>Liveness and readiness.</td></tr>
+  <tr><td>GET</td><td><code>/api/v1/status</code></td><td>Runtime, upstream, process and eBPF counters.</td></tr>
+  <tr><td>GET</td><td><code>/api/v1/upstreams</code></td><td>Per-upstream health, latency, bytes.</td></tr>
+  <tr><td>GET</td><td><code>/api/v1/flows</code></td><td>Active flows; filters <code>src</code>, <code>dst</code>, <code>upstream</code>, <code>group</code>, <code>domain</code>, <code>limit</code>.</td></tr>
+  <tr><td>GET</td><td><code>/api/v1/monitor</code></td><td>Compact monitoring snapshot.</td></tr>
+  <tr><td>GET/PUT</td><td><code>/api/v1/config</code></td><td>Read (secrets redacted), validate and apply configuration.</td></tr>
+  <tr><td>POST</td><td><code>/api/v1/config/validate</code></td><td>Validate without applying.</td></tr>
+  <tr><td>POST</td><td><code>/api/v1/upstreams/test</code></td><td>Open and close a test connection through one upstream.</td></tr>
+  <tr><td>GET</td><td><code>/metrics</code></td><td>Prometheus metrics.</td></tr>
+  <tr><td>GET</td><td><a href="/api/openapi.yaml">/api/openapi.yaml</a>, <a href="/api/docs">/api/docs</a></td><td>OpenAPI 3 specification and Swagger UI.</td></tr>
+</table>
+
+<h2 id="debug">Debugging</h2>
+<ul>
+  <li><code>log_level: debug</code> logs every intercepted connection: client, destination, sniffed target, upstream, bytes and duration.</li>
+  <li><code>SIGUSR1</code> dumps eBPF counters and up to 256 active flows (client → destination, upstream, group, DSCP, age).</li>
+  <li>The web UI shows per-upstream paths, latency/throughput graphs, bypassed traffic (direct card) and live process metrics.</li>
+</ul>
+
+<h2 id="troubleshooting">Troubleshooting</h2>
+<table>
+  <tr><th>Symptom</th><th>Check</th></tr>
+  <tr><td><code>operation not permitted</code> at startup</td><td>Run as root or grant CAP_BPF + CAP_NET_ADMIN (+ CAP_PERFMON on newer kernels).</td></tr>
+  <tr><td><code>attach TCX ... not supported</code></td><td>Kernel older than 6.6.</td></tr>
+  <tr><td>No interface detected</td><td>The host needs an Ethernet interface with an IPv4 address and a default route.</td></tr>
+  <tr><td>WireGuard dials fail</td><td>The interface must exist and have a route to the destination (see the policy route above).</td></tr>
+  <tr><td>Connections hang in one direction</td><td>Reverse-path filtering: <code>sysctl -w net.ipv4.conf.&lt;if&gt;.rp_filter=2</code>.</td></tr>
+  <tr><td>QUIC bypasses the proxy</td><td>Set <code>block_udp_ports: [443]</code>, or clients will use UDP directly.</td></tr>
+  <tr><td>IPv6 bypasses the proxy</td><td>The datapath is IPv4-only; disable IPv6 on the client network.</td></tr>
+</table>
+
+<h2 id="security">Security</h2>
+<ul>
+  <li>Run with the minimum capabilities; the included systemd unit uses ambient capabilities instead of full root.</li>
+  <li>The admin API is plain HTTP: bind it to localhost or put it behind a TLS reverse proxy, and always set a token when exposed.</li>
+  <li>The configuration contains upstream credentials and – with managed tunnels – private keys: keep it mode 0600.</li>
+  <li>Intercepted traffic is not decrypted, but it is relayed through your upstream providers: trust them accordingly.</li>
+</ul>
+
+</main>
+</body>
+</html>
