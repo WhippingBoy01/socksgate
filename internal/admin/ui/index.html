@@ -25,6 +25,8 @@
     --ok: #34d399;
     --warn: #fbbf24;
     --bad: #fb7185;
+    --wireguard: #d06164;
+    --ebpf: #fbbf24;
     --radius: 14px;
     --radius-sm: 9px;
     --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 18px 40px -24px rgba(0, 0, 0, .6);
@@ -47,6 +49,8 @@
     --ok: #059669;
     --warn: #b45309;
     --bad: #e11d48;
+    --wireguard: #88171a;
+    --ebpf: #b45309;
     --shadow: 0 1px 2px rgba(16, 21, 29, .05), 0 18px 40px -28px rgba(16, 21, 29, .25);
     --ring: 0 0 0 3px rgba(13, 148, 136, .25);
   }
@@ -233,8 +237,10 @@
   .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
   .path-error.bad { color: var(--bad); }
   .path-dot.run { animation: path-travel 1.2s linear infinite; }
-  .path-icon { display: flex; justify-content: center; margin-bottom: 2px; color: var(--accent); }
-  .path-icon svg { width: 14px; height: 14px; }
+  .type-icon { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; color: var(--accent); }
+  .type-icon svg { display: block; width: 14px; height: 14px; }
+  .type-icon.wireguard { color: var(--wireguard); }
+  .type-icon.ebpf { color: var(--ebpf); }
   @keyframes path-travel {
     0% { left: 0; opacity: 1; }
     85% { opacity: 1; }
@@ -479,6 +485,7 @@
   </section>
 
   <section id="tab-flows" role="tabpanel" aria-labelledby="tab-btn-flows" hidden>
+    <div id="icon-legend" class="icon-legend"></div>
     <div class="toolbar">
       <label class="field">Source<input id="flow-src" placeholder="IP, IP:port or CIDR" size="18"></label>
       <label class="field">Destination<input id="flow-dst" placeholder="IP, IP:port or CIDR" size="18"></label>
@@ -703,6 +710,7 @@ async function refreshStatus() {
     state.upstreams = st.upstreams || [];
     renderUpstreamFilter(state.upstreams);
     renderGroupFilter(state.upstreams);
+    if (state.tab === 'flows' && state.flows.length) renderFlows();
     if (state.upstreams.length && !state.upstreams.some((u) => u.healthy)) {
       setLive('error', 'no healthy upstream');
     }
@@ -740,6 +748,35 @@ async function refreshFlows() {
     setBanner('');
   } catch (err) {
     setBanner(err.message);
+  }
+}
+
+function upstreamLabel(name) {
+  const wrap = document.createElement('span');
+  wrap.className = 'upstream-label';
+  const u = state.upstreams.find((x) => x.name === name);
+  if (u) {
+    for (const icon of upstreamIcons(u)) wrap.append(typeIcon(icon));
+  }
+  wrap.append(document.createTextNode(name || '-'));
+  return wrap;
+}
+
+function renderIconLegend() {
+  const el = $('icon-legend');
+  if (!el) return;
+  const entries = [
+    { icons: ['wireguard'], label: 'WireGuard' },
+    { icons: ['socks'], label: 'SOCKS5' },
+    { icons: ['wireguard', 'socks'], label: 'SOCKS5 via tunnel' },
+  ];
+  el.replaceChildren();
+  for (const entry of entries) {
+    const item = document.createElement('span');
+    item.className = 'item';
+    for (const icon of entry.icons) item.append(typeIcon(icon));
+    item.append(document.createTextNode(entry.label));
+    el.append(item);
   }
 }
 
@@ -781,7 +818,7 @@ function renderFlows() {
     const tr = document.createElement('tr');
     td(tr, f.client_ip + ':' + f.client_port, 'mono');
     td(tr, f.destination_ip + ':' + f.destination_port, 'mono');
-    td(tr, f.upstream || '-');
+    td(tr, upstreamLabel(f.upstream));
     td(tr, f.group || '-');
     td(tr, f.domain || '-');
     td(tr, f.dscp === undefined ? '-' : String(f.dscp), 'num');
@@ -1047,6 +1084,7 @@ function renderLegend(id, series, format) {
     const swatch = document.createElement('span');
     swatch.className = 'swatch';
     swatch.style.background = s.color;
+    for (const icon of s.icons || []) item.append(typeIcon(icon));
     const name = document.createElement('span');
     name.textContent = s.name;
     const val = document.createElement('span');
@@ -1067,8 +1105,9 @@ function refreshGraphs() {
     const h = state.history.get(u.name);
     if (!h) continue;
     const color = colorOf.get(u.name);
-    latency.push({ name: u.name, color, values: h.latency });
-    rate.push({ name: u.name, color, values: h.rate.map((v) => v / 1024 / 1024) });
+    const icons = upstreamIcons(u);
+    latency.push({ name: u.name, color, icons, values: h.latency });
+    rate.push({ name: u.name, color, icons, values: h.rate.map((v) => v / 1024 / 1024) });
   }
   drawChart($('chart-latency'), latency);
   drawChart($('chart-rate'), rate);
@@ -1087,19 +1126,28 @@ function refreshGraphs() {
 }
 
 const PATH_ICONS = {
-  ingress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="8" width="8" height="8" rx="2"/><path d="M11 12h6M17 8v8M17 12h4"/></svg>',
-  bee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><ellipse cx="12" cy="14" rx="5" ry="6"/><path d="M7.5 12h9M7.5 15.5h9M8.5 9.5C5.5 8.5 4.5 5.5 6.5 4.5s4 .8 4 3M15.5 9.5c3-1 4-4 2-5s-4 .8-4 3M10.5 5l-1-2M13.5 5l1-2"/></svg>',
-  intercept: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6 7v6l-4 2v-8L4 5Z"/></svg>',
-  wireguard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M7 9l2.5 6L12 10l2.5 5L17 9"/></svg>',
-  socks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h6v8l4 2.4c2 1.2 2 4.2-.2 5.3-2.2 1.1-4.9.2-6.6-1.5L8 14V3Z"/><path d="M8 6h6"/></svg>',
-  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.6 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.6-3.8-9S9.5 5.5 12 3Z"/></svg>',
+  ingress: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="8" width="8" height="8" rx="2"/><path d="M11 12h6M17 8v8M17 12h4"/></svg>',
+  bee: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><ellipse cx="12" cy="14" rx="5" ry="6"/><path d="M7.5 12h9M7.5 15.5h9M8.5 9.5C5.5 8.5 4.5 5.5 6.5 4.5s4 .8 4 3M15.5 9.5c3-1 4-4 2-5s-4 .8-4 3M10.5 5l-1-2M13.5 5l1-2"/></svg>',
+  intercept: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6 7v6l-4 2v-8L4 5Z"/></svg>',
+  wireguard: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M7 9l2.5 6L12 10l2.5 5L17 9"/></svg>',
+  socks: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h6v8l4 2.4c2 1.2 2 4.2-.2 5.3-2.2 1.1-4.9.2-6.6-1.5L8 14V3Z"/><path d="M8 6h6"/></svg>',
+  target: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.6 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.6-3.8-9S9.5 5.5 12 3Z"/></svg>',
 };
 
-function pathIcon(name) {
-  const el = document.createElement('div');
-  el.className = 'path-icon';
+function typeIcon(name) {
+  const el = document.createElement('span');
+  el.className = 'type-icon' + (name === 'wireguard' ? ' wireguard' : '') + (name === 'bee' ? ' ebpf' : '');
   el.innerHTML = PATH_ICONS[name] || '';
   return el;
+}
+
+// upstreamIcons returns the transport icons for an upstream: WireGuard,
+// SOCKS, or both when SOCKS is reached through a tunnel.
+function upstreamIcons(u) {
+  const icons = [];
+  if (u.kind === 'wireguard' || u.interface) icons.push('wireguard');
+  if (u.kind === 'socks5') icons.push('socks');
+  return icons;
 }
 
 function updateBypass(e) {
@@ -1198,7 +1246,7 @@ function ensurePathCards(list) {
       const sub = document.createElement('div');
       sub.className = 's';
       sub.textContent = def.sub;
-      node.append(pathIcon(def.icon), title, sub);
+      node.append(typeIcon(def.icon), title, sub);
       track.append(node);
       nodes.push({ title, sub });
     });
@@ -1349,6 +1397,7 @@ if (window.ResizeObserver) {
   for (const id of ['chart-latency', 'chart-rate', 'chart-cpu', 'chart-mem', 'chart-udp']) ro.observe($(id));
 }
 
+renderIconLegend();
 refreshStatus();
 window.setInterval(() => {
   if (document.hidden) return;
