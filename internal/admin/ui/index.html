@@ -1160,16 +1160,18 @@ function drawChart(canvas, series) {
       pad.t + h - (Math.min(v, max) / max) * h,
     ]);
 
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0], pad.t + h);
-    for (const p of pts) ctx.lineTo(p[0], p[1]);
-    ctx.lineTo(pts[pts.length - 1][0], pad.t + h);
-    ctx.closePath();
-    const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + h);
-    grad.addColorStop(0, hexToRgba(s.color, 0.22));
-    grad.addColorStop(1, hexToRgba(s.color, 0));
-    ctx.fillStyle = grad;
-    ctx.fill();
+    if (s.fill !== false) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pad.t + h);
+      for (const p of pts) ctx.lineTo(p[0], p[1]);
+      ctx.lineTo(pts[pts.length - 1][0], pad.t + h);
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + h);
+      grad.addColorStop(0, hexToRgba(s.color, 0.22));
+      grad.addColorStop(1, hexToRgba(s.color, 0));
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
 
     ctx.strokeStyle = s.color;
     ctx.lineWidth = 1.8;
@@ -1233,6 +1235,7 @@ function refreshGraphs() {
     name: 'cpu' + cpu,
     color: 'hsl(' + Math.round((i * 360) / Math.max(all.length, 1)) + ' 72% 62%)',
     width: 1.2,
+    fill: false,
     values,
   }));
   const cpu = [
@@ -1247,7 +1250,7 @@ function refreshGraphs() {
   ];
   const mem = [{ name: 'rss', color: CHART_COLORS[1], values: state.procHistory.rss }];
   const udp = [{ name: 'dropped', color: CHART_COLORS[3], values: state.udpHistory }];
-  drawChart($('chart-cpu'), cpu);
+  drawChart($('chart-cpu'), [...cpu].reverse());
   drawChart($('chart-mem'), mem);
   drawChart($('chart-udp'), udp);
   renderLegend('legend-cpu', cpu, (v) => fmtNum(v) + ' %');
