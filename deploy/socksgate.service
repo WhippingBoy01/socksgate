@@ -20,10 +20,12 @@ Restart=on-failure
 RestartSec=2s
 
 # Dedicated unprivileged user; only the capabilities the proxy needs.
+# CAP_PERFMON is required by the eBPF verifier for variable-offset packet
+# access on recent kernels (perfmon_capable()); it is harmless on older ones.
 User=socksgate
 Group=socksgate
-AmbientCapabilities=CAP_BPF CAP_NET_ADMIN CAP_NET_RAW
-CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_BPF CAP_NET_ADMIN CAP_NET_RAW CAP_PERFMON
+CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN CAP_NET_RAW CAP_PERFMON
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

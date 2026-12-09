@@ -135,7 +135,8 @@ socksgate is a static Go binary: no libc, and it calls no external programs
 
 - Linux kernel 6.6+ with BPF, TCX and – for managed tunnels – WireGuard.
 - `CAP_BPF` + `CAP_NET_ADMIN` (root), plus `CAP_NET_RAW` for
-  `SO_BINDTODEVICE`.
+  `SO_BINDTODEVICE` and `CAP_PERFMON` on kernels whose verifier requires it
+  for variable-offset packet access.
 - `/proc` and `/sys/fs/cgroup` for automatic CPU, memory and interface
   detection (optional; sensible fallbacks are used).
 - A YAML configuration file.
@@ -391,8 +392,8 @@ the upstreams.
 
 A hardened unit is included in [`deploy/socksgate.service`](deploy/socksgate.service).
 It runs as a dedicated `socksgate` user with only
-`CAP_BPF`, `CAP_NET_ADMIN` and `CAP_NET_RAW`, `NoNewPrivileges`, a read-only
-filesystem and an explicit `LimitNOFILE`. Install instructions are in the unit's
+`CAP_BPF`, `CAP_NET_ADMIN`, `CAP_NET_RAW` and `CAP_PERFMON`,
+`NoNewPrivileges`, a read-only filesystem and an explicit `LimitNOFILE`. Install instructions are in the unit's
 header comment.
 
 ## Performance
