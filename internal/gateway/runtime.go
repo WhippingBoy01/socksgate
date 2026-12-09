@@ -156,6 +156,7 @@ func (r *Runtime) Status() admin.Status {
 	}
 	u := r.sampler.Sample()
 	st.Process = admin.ProcessStats{
+		CPUs:             u.CPUs,
 		CPUPercent:       u.CPUPercent,
 		RSSBytes:         u.RSSBytes,
 		MemoryLimitBytes: u.MemoryLimitBytes,

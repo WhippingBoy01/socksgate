@@ -14,6 +14,9 @@ func TestSampler(t *testing.T) {
 	}
 
 	first := s.Sample()
+	if first.CPUs < 1 {
+		t.Errorf("CPUs = %d, want >= 1", first.CPUs)
+	}
 	if first.Threads < 1 {
 		t.Errorf("threads = %d, want >= 1", first.Threads)
 	}

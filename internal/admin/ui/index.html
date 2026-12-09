@@ -412,7 +412,7 @@
           <div id="legend-rate" class="legend"></div>
         </div>
         <div class="card chart-card">
-          <div class="chart-title"><span class="label">Process CPU</span><span class="unit">%</span></div>
+          <div class="chart-title"><span class="label">Process CPU</span><span class="unit">% of one core</span></div>
           <canvas id="chart-cpu" aria-label="Process CPU chart" role="img"></canvas>
           <div id="legend-cpu" class="legend"></div>
         </div>
@@ -738,7 +738,9 @@ async function refreshStatus() {
 
     const pr = st.process || {};
     $('v-cpu').textContent = fmtNum(pr.cpu_percent) + ' %';
-    $('v-load').textContent = 'load ' + fmtNum(pr.load1) + ' · ' + fmtNum(pr.load5) + ' · ' + fmtNum(pr.load15);
+    const cpus = pr.cpus || 1;
+    $('v-load').textContent = (Number(pr.cpu_percent || 0) / 100).toFixed(1) + ' of ' + cpus +
+      ' cores · load ' + fmtNum(pr.load1);
     $('v-ram').textContent = fmtBytes(pr.rss_bytes || 0);
     $('v-ram-limit').textContent = 'limit ' + fmtBytes(pr.memory_limit_bytes || 0) + ' · heap ' + fmtBytes(pr.go_heap_bytes || 0);
     $('v-threads').textContent = intFmt.format(pr.threads || 0);

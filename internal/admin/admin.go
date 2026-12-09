@@ -79,6 +79,7 @@ type UpstreamSummary struct {
 
 // ProcessStats is the live CPU, memory and thread usage of socksgate.
 type ProcessStats struct {
+	CPUs             int     `json:"cpus"`
 	CPUPercent       float64 `json:"cpu_percent"`
 	RSSBytes         uint64  `json:"rss_bytes"`
 	MemoryLimitBytes uint64  `json:"memory_limit_bytes"`

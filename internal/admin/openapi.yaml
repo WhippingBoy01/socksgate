@@ -316,6 +316,7 @@ components:
     ProcessStats:
       type: object
       properties:
+        cpus: {type: integer, description: Effective CPU count}
         cpu_percent: {type: number, description: Percent of one core}
         rss_bytes: {type: integer}
         memory_limit_bytes: {type: integer}

@@ -12,6 +12,7 @@ import (
 
 // Usage is a point-in-time view of the process's resource consumption.
 type Usage struct {
+	CPUs             int
 	CPUPercent       float64
 	RSSBytes         uint64
 	MemoryLimitBytes uint64
@@ -28,6 +29,7 @@ type Usage struct {
 // callers (UI, metrics, status) do not produce noisy percentages.
 type Sampler struct {
 	mu       sync.Mutex
+	cpus     int
 	limit    uint64
 	start    time.Time
 	lastTime time.Time
@@ -44,6 +46,7 @@ const minSampleInterval = time.Second
 func NewSampler(info Info) *Sampler {
 	now := time.Now()
 	return &Sampler{
+		cpus:     info.CPUs,
 		limit:    info.MemoryBytes,
 		start:    now,
 		lastTime: now,
@@ -83,6 +86,7 @@ func (s *Sampler) Sample() Usage {
 	load1, load5, load15 := loadAvg()
 
 	s.last = Usage{
+		CPUs:             s.cpus,
 		CPUPercent:       pct,
 		RSSBytes:         rss,
 		MemoryLimitBytes: s.limit,
