@@ -27,6 +27,7 @@
     --bad: #fb7185;
     --wireguard: #d06164;
     --ebpf: #fbbf24;
+    --globe: #60a5fa;
     --radius: 14px;
     --radius-sm: 9px;
     --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 18px 40px -24px rgba(0, 0, 0, .6);
@@ -51,6 +52,7 @@
     --bad: #e11d48;
     --wireguard: #88171a;
     --ebpf: #b45309;
+    --globe: #1d4ed8;
     --shadow: 0 1px 2px rgba(16, 21, 29, .05), 0 18px 40px -28px rgba(16, 21, 29, .25);
     --ring: 0 0 0 3px rgba(13, 148, 136, .25);
   }
@@ -241,6 +243,7 @@
   .type-icon svg { display: block; width: 14px; height: 14px; }
   .type-icon.wireguard { color: var(--wireguard); }
   .type-icon.ebpf { color: var(--ebpf); }
+  .type-icon.globe { color: var(--globe); }
   @keyframes path-travel {
     0% { left: 0; opacity: 1; }
     85% { opacity: 1; }
@@ -1136,7 +1139,7 @@ const PATH_ICONS = {
 
 function typeIcon(name) {
   const el = document.createElement('span');
-  el.className = 'type-icon' + (name === 'wireguard' ? ' wireguard' : '') + (name === 'bee' ? ' ebpf' : '');
+  el.className = 'type-icon' + (name === 'wireguard' ? ' wireguard' : '') + (name === 'bee' ? ' ebpf' : '') + (name === 'target' ? ' globe' : '');
   el.innerHTML = PATH_ICONS[name] || '';
   return el;
 }
