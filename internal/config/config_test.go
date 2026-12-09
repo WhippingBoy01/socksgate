@@ -271,3 +271,58 @@ func TestWireGuardInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestWireGuardNameAndInterfaceDefaults(t *testing.T) {
+	peer := fmt.Sprintf(`peers: [{public_key: %s, endpoint: "1.2.3.4:51820", allowed_ips: ["0.0.0.0/0"]}]`, testKey)
+
+	// name only: interface follows the name
+	cfg, err := Load([]byte(fmt.Sprintf(`
+upstreams: [{name: wg, type: wireguard, interface: wg-test}]
+wireguard:
+  - name: wg-test
+    private_key: %s
+    address: ["10.0.0.1/32"]
+    %s
+`, testKey, peer)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.WireGuard[0].Interface; got != "wg-test" {
+		t.Fatalf("interface = %q, want wg-test", got)
+	}
+	if got := cfg.WireGuard[0].Peers[0].Keepalive(); got != DefaultPersistentKeepalive {
+		t.Fatalf("keepalive = %d, want default %d", got, DefaultPersistentKeepalive)
+	}
+
+	// interface only: name follows the interface
+	cfg, err = Load([]byte(fmt.Sprintf(`
+upstreams: [{name: wg, type: wireguard, interface: wg0}]
+wireguard:
+  - interface: wg0
+    private_key: %s
+    address: ["10.0.0.1/32"]
+    %s
+`, testKey, peer)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.WireGuard[0].Name; got != "wg0" {
+		t.Fatalf("name = %q, want wg0", got)
+	}
+
+	// route is enabled by default with automatic values
+	// (see internal/wireguard for the allocation test)
+
+	// too long name without an explicit interface
+	long := strings.Repeat("a", 20)
+	if _, err := Load([]byte(fmt.Sprintf(`
+upstreams: [{name: wg, type: wireguard, interface: wg0}]
+wireguard:
+  - name: %s
+    private_key: %s
+    address: ["10.0.0.1/32"]
+    %s
+`, long, testKey, peer))); err == nil {
+		t.Fatal("expected an error for a too long derived interface name")
+	}
+}

@@ -94,7 +94,7 @@ the intercept address, so they are not redirected either.
 - Root or `CAP_BPF` + `CAP_NET_ADMIN` for the eBPF redirect.
 - `CAP_NET_RAW` for upstreams bound to an interface (`SO_BINDTODEVICE`), i.e.
   WireGuard upstreams and SOCKS5-through-WireGuard.
-- Go 1.25+ to build.
+- Go 1.26+ to build.
 - Optional: clang or Zig to recompile the eBPF object (a prebuilt object is
   included).
 
@@ -181,23 +181,29 @@ relying on wg-quick:
 
 ```yaml
 wireguard:
-  - interface: wg0
+  - name: wg-dk                 # tunnel name; also the interface name by default
     private_key: "<base64 private key>"
     address: ["10.74.230.195/32"]
-    mtu: 1420
     peers:
       - public_key: "<base64 public key>"
         endpoint: "relay.example.net:51820"
         allowed_ips: ["0.0.0.0/0", "::/0"]
-        persistent_keepalive: 25
-    route: {table: 51820, rule_priority: 1000}
+    # Optional overrides:
+    # interface: wg-dk          # max 15 characters, defaults to name
+    # mtu: 1420                 # default
+    # route: {table: 51820, rule_priority: 1000}  # auto-allocated by default
 ```
 
 - Interfaces listed under `wireguard:` are **owned by socksgate**: created if
   missing and deleted again on shutdown. Do not also manage them with
   wg-quick.
-- `route` installs a default route in that table plus an `oif` rule, so only
-  sockets bound to the interface (socksgate's WG upstreams) use the tunnel.
+- `route` is **enabled by default**. socksgate allocates a table and rule
+  priority automatically (starting at 51820/1000), installs a default route in
+  that table plus an `oif` rule, so only sockets bound to the interface
+  (socksgate's WG upstreams) use the tunnel. Explicit `table`/`rule_priority`
+  values override the allocation; `route: {enabled: false}` disables it.
+- `mtu` defaults to 1420 and `persistent_keepalive` to 25 seconds (set `0` to
+  disable it).
 - If every tunnel is managed here, `wireguard-tools` is not needed – only
   kernel WireGuard support.
 - Private and preshared keys are redacted in API responses
@@ -209,7 +215,7 @@ wireguard:
 
 ```yaml
 upstreams:
-  - {name: mullvad-dk, type: wireguard, interface: wg0}
+  - {name: dk, type: wireguard, interface: wg-dk}
 ```
 
 ### Routing by source, destination, domain or port

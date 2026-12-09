@@ -17,7 +17,13 @@ import (
 
 // SecretPlaceholder marks redacted secrets in API responses. A submitted
 // configuration may contain it, in which case the running secret is restored.
-const SecretPlaceholder = "__SOCKSGATE_SECRET__"
+const SecretPlaceholder = "__SOCKSGATE_SECRET__" // #nosec G101 -- redaction marker, not a credential
+
+// WireGuard defaults.
+const (
+	DefaultWireGuardMTU        = 1420
+	DefaultPersistentKeepalive = 25
+)
 
 // Duration is a time.Duration that unmarshals from strings like "15s".
 type Duration time.Duration
@@ -118,36 +124,58 @@ type UpstreamConfig struct {
 // WireGuardConfig describes a WireGuard interface that socksgate creates and
 // owns. Interfaces listed here are deleted again on shutdown.
 type WireGuardConfig struct {
-	// Interface is the interface name (max 15 characters), e.g. wg0.
+	// Name is the logical tunnel name. It is also used as the interface name
+	// unless Interface is set.
+	Name string `yaml:"name"`
+	// Interface is the Linux interface name (max 15 characters). It defaults
+	// to Name.
 	Interface string `yaml:"interface"`
 	// PrivateKey is a base64 WireGuard private key.
 	PrivateKey string `yaml:"private_key"`
 	// Address is one or more CIDR addresses, at least one IPv4.
 	Address []string `yaml:"address"`
-	// MTU defaults to 1420.
+	// MTU defaults to DefaultWireGuardMTU (1420).
 	MTU int `yaml:"mtu"`
 	// ListenPort is the local UDP port (0 = kernel-chosen).
 	ListenPort int `yaml:"listen_port"`
 	// Peers are the remote WireGuard endpoints.
 	Peers []WireGuardPeer `yaml:"peers"`
-	// Route optionally installs a policy route for this interface.
+	// Route installs a policy route for this interface. It is enabled by
+	// default; table and rule priority are allocated automatically when 0.
 	Route *TunnelRoute `yaml:"route"`
 }
 
 // WireGuardPeer is one WireGuard peer.
 type WireGuardPeer struct {
-	PublicKey           string   `yaml:"public_key"`
-	PresharedKey        string   `yaml:"preshared_key"`
-	Endpoint            string   `yaml:"endpoint"`
-	AllowedIPs          []string `yaml:"allowed_ips"`
-	PersistentKeepalive int      `yaml:"persistent_keepalive"`
+	PublicKey    string   `yaml:"public_key"`
+	PresharedKey string   `yaml:"preshared_key"`
+	Endpoint     string   `yaml:"endpoint"`
+	AllowedIPs   []string `yaml:"allowed_ips"`
+	// PersistentKeepalive defaults to DefaultPersistentKeepalive; set 0 to
+	// disable it.
+	PersistentKeepalive *int `yaml:"persistent_keepalive"`
 }
 
 // TunnelRoute installs a default route in a dedicated table plus an oif rule,
 // so only sockets bound to the interface use the tunnel.
 type TunnelRoute struct {
-	Table        int `yaml:"table"`
+	// Enabled defaults to true.
+	Enabled *bool `yaml:"enabled"`
+	// Table defaults to an automatically allocated table.
+	Table int `yaml:"table"`
+	// RulePriority defaults to an automatically allocated priority.
 	RulePriority int `yaml:"rule_priority"`
+}
+
+// IsEnabled reports whether the policy route should be installed.
+func (r TunnelRoute) IsEnabled() bool { return r.Enabled == nil || *r.Enabled }
+
+// Keepalive returns the effective persistent keepalive for a peer.
+func (p WireGuardPeer) Keepalive() int {
+	if p.PersistentKeepalive == nil {
+		return DefaultPersistentKeepalive
+	}
+	return *p.PersistentKeepalive
 }
 
 // RouteConfig selects an upstream group for matching traffic. Within a rule
@@ -230,10 +258,24 @@ func Load(data []byte) (*Config, error) {
 	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
+	cfg.normalize()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// normalize fills derived values that are not written in the document.
+func (c *Config) normalize() {
+	for i := range c.WireGuard {
+		wg := &c.WireGuard[i]
+		if wg.Name == "" {
+			wg.Name = wg.Interface
+		}
+		if wg.Interface == "" {
+			wg.Interface = wg.Name
+		}
+	}
 }
 
 // Validate checks the configuration for obvious mistakes.
@@ -398,10 +440,18 @@ func (c *Config) validateWireGuard() error {
 	seenTable := map[int]bool{}
 	seenPriority := map[int]bool{}
 
+	seenName := map[string]bool{}
 	for i, wg := range c.WireGuard {
-		owner := fmt.Sprintf("wireguard[%d] (%s)", i, wg.Interface)
+		owner := fmt.Sprintf("wireguard[%d] (%s)", i, wg.Name)
+		if wg.Name == "" || len(wg.Name) > 64 || strings.ContainsAny(wg.Name, " /") {
+			return fmt.Errorf("%s: invalid tunnel name", owner)
+		}
+		if seenName[wg.Name] {
+			return fmt.Errorf("%s: duplicate tunnel name", owner)
+		}
+		seenName[wg.Name] = true
 		if wg.Interface == "" || len(wg.Interface) > 15 || strings.ContainsAny(wg.Interface, " /") || wg.Interface == "lo" {
-			return fmt.Errorf("%s: invalid interface name", owner)
+			return fmt.Errorf("%s: invalid interface name %q (max 15 characters; set interface explicitly for long names)", owner, wg.Interface)
 		}
 		if seenIface[wg.Interface] {
 			return fmt.Errorf("%s: duplicate interface", owner)
@@ -454,25 +504,29 @@ func (c *Config) validateWireGuard() error {
 					return fmt.Errorf("%s: peers[%d].allowed_ips: %w", owner, j, err)
 				}
 			}
-			if peer.PersistentKeepalive < 0 || peer.PersistentKeepalive > 65535 {
+			if peer.PersistentKeepalive != nil && (*peer.PersistentKeepalive < 0 || *peer.PersistentKeepalive > 65535) {
 				return fmt.Errorf("%s: peers[%d].persistent_keepalive must be 0-65535", owner, j)
 			}
 		}
-		if r := wg.Route; r != nil {
-			if r.Table <= 0 || r.Table == 253 || r.Table == 254 || r.Table == 255 {
-				return fmt.Errorf("%s: route.table must be a positive custom table (not 253/254/255)", owner)
+		if r := wg.Route; r != nil && r.IsEnabled() {
+			if r.Table != 0 {
+				if r.Table == 253 || r.Table == 254 || r.Table == 255 {
+					return fmt.Errorf("%s: route.table must not be a system table (253/254/255)", owner)
+				}
+				if seenTable[r.Table] {
+					return fmt.Errorf("%s: route.table %d is already used", owner, r.Table)
+				}
+				seenTable[r.Table] = true
 			}
-			if r.RulePriority < 1 || r.RulePriority >= 32766 {
-				return fmt.Errorf("%s: route.rule_priority must be 1-32765", owner)
+			if r.RulePriority != 0 {
+				if r.RulePriority < 1 || r.RulePriority >= 32766 {
+					return fmt.Errorf("%s: route.rule_priority must be 1-32765", owner)
+				}
+				if seenPriority[r.RulePriority] {
+					return fmt.Errorf("%s: route.rule_priority %d is already used", owner, r.RulePriority)
+				}
+				seenPriority[r.RulePriority] = true
 			}
-			if seenTable[r.Table] {
-				return fmt.Errorf("%s: route.table %d is already used", owner, r.Table)
-			}
-			if seenPriority[r.RulePriority] {
-				return fmt.Errorf("%s: route.rule_priority %d is already used", owner, r.RulePriority)
-			}
-			seenTable[r.Table] = true
-			seenPriority[r.RulePriority] = true
 		}
 	}
 	return nil

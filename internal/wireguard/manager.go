@@ -8,6 +8,7 @@
 package wireguard
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -20,8 +21,6 @@ import (
 
 	"socksgate/internal/config"
 )
-
-const defaultMTU = 1420
 
 type tunnel struct {
 	name     string
@@ -50,19 +49,18 @@ func Setup(cfg *config.Config, logger *slog.Logger) (*Manager, error) {
 	}
 	m.client = client
 
-	for _, wg := range cfg.WireGuard {
-		t := tunnel{name: wg.Interface}
-		if wg.Route != nil {
-			t.table, t.priority = wg.Route.Table, wg.Route.RulePriority
-		}
+	tunnels := allocateRoutes(cfg.WireGuard)
+
+	for i, wg := range cfg.WireGuard {
+		t := tunnels[i]
 		m.tunnels = append(m.tunnels, t)
 
-		if err := m.setup(wg); err != nil {
+		if err := m.setup(wg, t); err != nil {
 			m.Close()
-			return nil, fmt.Errorf("wireguard %q: %w", wg.Interface, err)
+			return nil, fmt.Errorf("wireguard %q: %w", t.name, err)
 		}
 		m.logger.Info("wireguard tunnel configured",
-			"interface", wg.Interface,
+			"interface", t.name,
 			"peers", len(wg.Peers),
 			"route_table", t.table,
 			"rule_priority", t.priority)
@@ -70,8 +68,8 @@ func Setup(cfg *config.Config, logger *slog.Logger) (*Manager, error) {
 	return m, nil
 }
 
-func (m *Manager) setup(cfg config.WireGuardConfig) error {
-	link, err := ensureLink(cfg.Interface)
+func (m *Manager) setup(cfg config.WireGuardConfig, t tunnel) error {
+	link, err := ensureLink(t.name)
 	if err != nil {
 		return err
 	}
@@ -88,7 +86,7 @@ func (m *Manager) setup(cfg config.WireGuardConfig) error {
 
 	mtu := cfg.MTU
 	if mtu == 0 {
-		mtu = defaultMTU
+		mtu = config.DefaultWireGuardMTU
 	}
 	if err := netlink.LinkSetMTU(link, mtu); err != nil {
 		return fmt.Errorf("set mtu %d: %w", mtu, err)
@@ -101,8 +99,8 @@ func (m *Manager) setup(cfg config.WireGuardConfig) error {
 		return err
 	}
 
-	if cfg.Route != nil {
-		if err := installRoute(link, cfg.Interface, *cfg.Route); err != nil {
+	if t.table > 0 {
+		if err := installRoute(link, t.name, config.TunnelRoute{Table: t.table, RulePriority: t.priority}); err != nil {
 			return err
 		}
 	}
@@ -175,9 +173,9 @@ func (m *Manager) configure(cfg config.WireGuardConfig) error {
 			}
 			peerCfg.AllowedIPs = append(peerCfg.AllowedIPs, *network)
 		}
-		if peer.PersistentKeepalive > 0 {
-			keepalive := time.Duration(peer.PersistentKeepalive) * time.Second
-			peerCfg.PersistentKeepaliveInterval = &keepalive
+		if keepalive := peer.Keepalive(); keepalive > 0 {
+			interval := time.Duration(keepalive) * time.Second
+			peerCfg.PersistentKeepaliveInterval = &interval
 		}
 		deviceCfg.Peers = append(deviceCfg.Peers, peerCfg)
 	}
@@ -220,11 +218,65 @@ func installRoute(link netlink.Link, name string, r config.TunnelRoute) error {
 	rule.Table = r.Table
 	rule.Priority = r.RulePriority
 	rule.OifName = name
-	if err := netlink.RuleAdd(rule); err != nil {
+	if err := netlink.RuleAdd(rule); err != nil && !errors.Is(err, unix.EEXIST) {
 		_ = netlink.RouteDel(route)
 		return fmt.Errorf("install oif rule priority %d: %w", r.RulePriority, err)
 	}
 	return nil
+}
+
+// allocateRoutes assigns interface names and policy-route tables/priorities.
+// Explicit values are reserved first; automatic ones start at the wg-quick
+// defaults (table 51820, priority 1000).
+func allocateRoutes(wgs []config.WireGuardConfig) []tunnel {
+	tunnels := make([]tunnel, len(wgs))
+	usedTables := map[int]bool{}
+	usedPriorities := map[int]bool{}
+
+	for i, wg := range wgs {
+		name := wg.Interface
+		if name == "" {
+			name = wg.Name
+		}
+		tunnels[i].name = name
+		if wg.Route != nil && wg.Route.IsEnabled() {
+			if wg.Route.Table != 0 {
+				usedTables[wg.Route.Table] = true
+			}
+			if wg.Route.RulePriority != 0 {
+				usedPriorities[wg.Route.RulePriority] = true
+			}
+		}
+	}
+
+	nextTable, nextPriority := 51820, 1000
+	allocate := func(used map[int]bool, next *int) int {
+		for used[*next] {
+			*next++
+		}
+		v := *next
+		used[v] = true
+		*next++
+		return v
+	}
+
+	for i, wg := range wgs {
+		if wg.Route != nil && !wg.Route.IsEnabled() {
+			continue
+		}
+		table, priority := 0, 0
+		if wg.Route != nil {
+			table, priority = wg.Route.Table, wg.Route.RulePriority
+		}
+		if table == 0 {
+			table = allocate(usedTables, &nextTable)
+		}
+		if priority == 0 {
+			priority = allocate(usedPriorities, &nextPriority)
+		}
+		tunnels[i].table, tunnels[i].priority = table, priority
+	}
+	return tunnels
 }
 
 // Close removes the configured rules and interfaces.

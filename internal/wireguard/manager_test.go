@@ -53,10 +53,9 @@ func TestManagerSetupAndTeardown(t *testing.T) {
 		Address:    []string{"10.99.99.1/32"},
 		MTU:        1420,
 		Peers: []config.WireGuardPeer{{
-			PublicKey:           peerKey.PublicKey().String(),
-			Endpoint:            "127.0.0.1:51820",
-			AllowedIPs:          []string{"0.0.0.0/0"},
-			PersistentKeepalive: 25,
+			PublicKey:  peerKey.PublicKey().String(),
+			Endpoint:   "127.0.0.1:51820",
+			AllowedIPs: []string{"0.0.0.0/0"},
 		}},
 		Route: &config.TunnelRoute{Table: table, RulePriority: priority},
 	}}}
@@ -210,6 +209,30 @@ func TestCloseDoesNotDeleteForeignLink(t *testing.T) {
 
 	if _, err := netlink.LinkByName(name); err != nil {
 		t.Fatalf("Close deleted a non-wireguard interface: %v", err)
+	}
+}
+
+func TestAllocateRoutes(t *testing.T) {
+	off := false
+	wgs := []config.WireGuardConfig{
+		{Name: "a", Interface: "wga", Route: &config.TunnelRoute{Table: 60000, RulePriority: 3000}},
+		{Name: "b", Interface: "wgb", Route: &config.TunnelRoute{}},
+		{Name: "c", Interface: "wgc", Route: &config.TunnelRoute{Enabled: &off}},
+		{Name: "d", Interface: "wgd"},
+	}
+	got := allocateRoutes(wgs)
+
+	if got[0].name != "wga" || got[0].table != 60000 || got[0].priority != 3000 {
+		t.Fatalf("explicit route = %+v", got[0])
+	}
+	if got[1].table == 0 || got[1].table == 60000 || got[1].priority == 3000 {
+		t.Fatalf("auto route collided: %+v", got[1])
+	}
+	if got[2].table != 0 || got[2].priority != 0 {
+		t.Fatalf("disabled route was allocated: %+v", got[2])
+	}
+	if got[3].table == 0 || got[3].table == got[1].table || got[3].priority == got[1].priority {
+		t.Fatalf("second auto route collided: %+v", got[3])
 	}
 }
 
