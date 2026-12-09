@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.1] - 2026-12-09
 
 ### Fixed
 - Unset optional fields (`health`, `enabled`, admin tokens, empty upstream
