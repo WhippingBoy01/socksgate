@@ -193,28 +193,37 @@
   .path-name { font-weight: 600; }
   .path-stats { margin-left: auto; font-size: 12px; }
   .path-track {
-    position: relative; display: flex; align-items: center; gap: 4px;
-    margin-top: 16px; padding: 6px 0 8px; overflow-x: auto;
+    position: relative; display: flex; align-items: stretch; gap: 0;
+    margin-top: 14px; padding: 4px 0 6px; overflow-x: auto;
   }
   .path-node {
-    flex: 1 1 0; min-width: 108px; padding: 8px 10px; text-align: center;
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+    flex: 0 1 auto; min-width: 84px; max-width: 132px; padding: 5px 8px; text-align: center;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px;
   }
-  .path-node .t { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .path-node .s { font-size: 11px; color: var(--muted); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .path-node .t { font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .path-node .s { font-size: 10px; color: var(--muted); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .path-dot {
-    position: absolute; top: 50%; left: 0; z-index: 1; width: 8px; height: 8px; margin-top: -4px;
+    position: absolute; top: 50%; left: 0; z-index: 1; width: 9px; height: 9px; margin-top: -4.5px;
     border-radius: 50%; background: var(--ok); opacity: 0; pointer-events: none;
-    box-shadow: 0 0 8px currentColor;
+    box-shadow: 0 0 10px currentColor;
   }
   .path-dot.bad { background: var(--bad); }
-  .path-link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: 0 0 auto; color: var(--muted); }
+  .path-link {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3px; flex: 1 1 44px; min-width: 36px; padding: 0 4px; color: var(--muted);
+  }
+  .path-link .arrow { position: relative; width: 100%; height: 1px; background: var(--border-strong); }
+  .path-link .arrow::after {
+    content: ""; position: absolute; right: -1px; top: -3px;
+    border-left: 5px solid var(--muted);
+    border-top: 3px solid transparent; border-bottom: 3px solid transparent;
+  }
   .path-hop { font: 9px var(--font-mono); min-height: 11px; white-space: nowrap; }
   .path-error { margin-top: 8px; font: 12px var(--font-mono); color: var(--muted); }
   .path-error.bad { color: var(--bad); }
   .path-dot.run { animation: path-travel 1.2s linear infinite; }
-  .path-icon { display: flex; justify-content: center; margin-bottom: 4px; color: var(--accent); }
-  .path-icon svg { width: 18px; height: 18px; }
+  .path-icon { display: flex; justify-content: center; margin-bottom: 2px; color: var(--accent); }
+  .path-icon svg { width: 14px; height: 14px; }
   .path-test { padding: 1px 8px; font-size: 11px; }
   @keyframes path-travel {
     0% { left: 0; opacity: 1; }
@@ -1062,7 +1071,26 @@ function pathIcon(name) {
 }
 
 function pathSignature(list) {
-  return list.map((u) => u.name).join('\u0000');
+  return list.map((u) => [u.name, u.kind, u.interface || '', u.peer_endpoint || '', u.hostname || ''].join(':')).join('\u0000');
+}
+
+// pathNodeDefs expands one upstream into the hops it actually uses. A SOCKS
+// proxy reached through a WireGuard tunnel therefore gets two boxes.
+function pathNodeDefs(u) {
+  const defs = [
+    { title: 'ingress', sub: '', icon: 'ingress' },
+    { title: 'eBPF', sub: 'flow_map', icon: 'bee' },
+    { title: 'intercept', sub: 'listener', icon: 'intercept' },
+  ];
+  const throughTunnel = u.kind === 'wireguard' || (u.kind === 'socks5' && u.interface);
+  if (throughTunnel) {
+    defs.push({ title: u.interface || 'wireguard', sub: u.peer_endpoint || 'wireguard', icon: 'wireguard' });
+  }
+  if (u.kind === 'socks5') {
+    defs.push({ title: 'socks5', sub: u.hostname || u.server || '?', icon: 'socks' });
+  }
+  defs.push({ title: 'target', sub: 'destination', icon: 'target' });
+  return defs;
 }
 
 function ensurePathCards(list) {
@@ -1105,13 +1133,7 @@ function ensurePathCards(list) {
 
     const nodes = [];
     const links = [];
-    const defs = [
-      { title: 'ingress', sub: '', icon: 'ingress' },
-      { title: 'eBPF', sub: 'flow_map', icon: 'bee' },
-      { title: 'intercept', sub: 'listener', icon: 'intercept' },
-      { title: 'upstream', sub: '', icon: u.kind === 'wireguard' ? 'wireguard' : 'socks' },
-      { title: 'target', sub: 'destination', icon: 'target' },
-    ];
+    const defs = pathNodeDefs(u);
     defs.forEach((def, i) => {
       if (i > 0) {
         const link = document.createElement('div');
@@ -1187,17 +1209,12 @@ function refreshPath(animate) {
     p.nodes[0].sub.textContent = state.interface || 'ingress';
     p.nodes[1].sub.textContent = 'flow_map';
     p.nodes[2].sub.textContent = 'listener';
-    p.nodes[3].title.textContent = u.name;
-    p.nodes[3].sub.textContent = u.kind === 'wireguard'
-      ? 'wireguard · ' + (u.peer_endpoint || u.interface || '?')
-      : 'socks5 · ' + (u.hostname || ((u.addresses && u.addresses[0]) || u.server || '?')) +
-        (u.interface ? ' via ' + u.interface : '');
-    p.nodes[4].sub.textContent = 'destination';
+    p.nodes[p.nodes.length - 1].sub.textContent = 'destination';
 
-    p.links[0].textContent = '';
-    p.links[1].textContent = '';
-    p.links[2].textContent = (Number(u.dial_latency_ms) || 0) > 0 ? fmtNum(u.dial_latency_ms) + ' ms' : '';
-    p.links[3].textContent = fmtNum(Number(u.latency_ms) || 0) + ' ms';
+    for (const hop of p.links) hop.textContent = '';
+    const dial = Number(u.dial_latency_ms) || 0;
+    if (p.links.length > 2 && dial > 0) p.links[2].textContent = 'dial ' + fmtNum(dial) + ' ms';
+    if (p.links.length > 0) p.links[p.links.length - 1].textContent = 'rtt ' + fmtNum(Number(u.latency_ms) || 0) + ' ms';
     p.err.textContent = u.last_error || '';
     p.err.classList.toggle('bad', Boolean(u.last_error));
 
