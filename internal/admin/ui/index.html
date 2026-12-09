@@ -85,6 +85,8 @@
     background: linear-gradient(145deg, var(--panel-2), var(--panel));
     border: 1px solid var(--border-strong);
   }
+  .brand .mark .hat { stroke: var(--text); }
+  .brand .mark .glasses { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 20%, transparent); }
   .brand .name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .brand .version { color: var(--muted); font: 12px var(--font-mono); white-space: nowrap; }
   .topbar .right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
@@ -305,8 +307,16 @@
 <header class="topbar">
   <div class="brand">
     <span class="mark" aria-hidden="true">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
-        <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"/><path d="M12 3v18M4 7.5l8 4.5 8-4.5"/>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <g class="hat">
+          <path d="M8 10 9 4h6l1 6Z"/>
+          <path d="M5 10h14"/>
+        </g>
+        <g class="glasses">
+          <rect x="4" y="13" width="7" height="5" rx="2"/>
+          <rect x="13" y="13" width="7" height="5" rx="2"/>
+          <path d="M11 15h2"/>
+        </g>
       </svg>
     </span>
     <div class="name">
