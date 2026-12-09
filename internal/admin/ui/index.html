@@ -1067,9 +1067,8 @@ function refreshGraphs() {
     const h = state.history.get(u.name);
     if (!h) continue;
     const color = colorOf.get(u.name);
-    const icons = upstreamIcons(u);
-    latency.push({ name: u.name, color, icons, values: h.latency });
-    rate.push({ name: u.name, color, icons, values: h.rate.map((v) => v / 1024 / 1024) });
+    latency.push({ name: u.name, color, values: h.latency });
+    rate.push({ name: u.name, color, values: h.rate.map((v) => v / 1024 / 1024) });
   }
   drawChart($('chart-latency'), latency);
   drawChart($('chart-rate'), rate);
@@ -1116,15 +1115,6 @@ function updateBypass(e) {
     $(id).textContent = fmtBytes(vals[key]);
     $('bypass-seg-' + key).style.width = total ? ((vals[key] / total) * 100).toFixed(1) + '%' : '0%';
   }
-}
-
-// upstreamIcons returns the transport icons for an upstream: WireGuard,
-// SOCKS, or both when SOCKS is reached through a tunnel.
-function upstreamIcons(u) {
-  const icons = [];
-  if (u.kind === 'wireguard' || u.interface) icons.push('wireguard');
-  if (u.kind === 'socks5') icons.push('socks');
-  return icons;
 }
 
 function pathSignature(list) {
