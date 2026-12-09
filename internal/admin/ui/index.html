@@ -383,6 +383,7 @@
     <label class="token-field">Token
       <input id="token" type="password" placeholder="optional" autocomplete="off" spellcheck="false" aria-label="API bearer token">
     </label>
+    <button id="token-connect" class="ghost" type="button" title="Apply the token and reconnect">Connect</button>
     <button id="theme-toggle" class="icon ghost" type="button" aria-label="Switch theme" title="Switch theme">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
@@ -623,6 +624,17 @@ $('token').addEventListener('input', () => {
   sessionStorage.setItem('socksgate.token', state.token);
 });
 $('token').addEventListener('change', () => { refreshStatus(); if (state.tab === 'flows') refreshFlows(); });
+$('token-connect').addEventListener('click', () => {
+  state.token = $('token').value.trim();
+  sessionStorage.setItem('socksgate.token', state.token);
+  refreshStatus();
+  if (state.tab === 'flows') refreshFlows();
+});
+window.addEventListener('error', (ev) => setBanner('UI error: ' + ev.message));
+window.addEventListener('unhandledrejection', (ev) => {
+  const reason = ev.reason;
+  setBanner('UI error: ' + (reason && reason.message ? reason.message : reason));
+});
 
 function setBanner(msg) {
   const b = $('banner');
@@ -1135,6 +1147,14 @@ function drawChart(canvas, series) {
 
   for (const s of series) {
     if (!s.values.length) continue;
+    if (s.values.length === 1) {
+      const y = pad.t + h - (Math.min(s.values[0], max) / max) * h;
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(pad.l + w, y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
     const pts = s.values.map((v, i) => [
       pad.l + w - ((s.values.length - 1 - i) / (HISTORY_MAX - 1)) * w,
       pad.t + h - (Math.min(v, max) / max) * h,
