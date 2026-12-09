@@ -75,6 +75,10 @@ enum stat_idx {
 	STAT_EGRESS_PKTS,
 	STAT_NEW_FLOWS,
 	STAT_UDP_DROPPED,
+	STAT_UDP_PASSED_BYTES,
+	STAT_UDP_DROPPED_BYTES,
+	STAT_IPV6_BYTES,
+	STAT_OTHER_BYTES,
 	STAT_MAX,
 };
 
@@ -133,11 +137,16 @@ static long (*bpf_l4_csum_replace)(struct __sk_buff *skb, __u32 offset,
 	(void *)BPF_FUNC_l4_csum_replace;
 static __u64 (*bpf_ktime_get_ns)(void) = (void *)BPF_FUNC_ktime_get_ns;
 
-static __always_inline void stat_inc(__u32 idx)
+static __always_inline void stat_add(__u32 idx, __u64 n)
 {
 	__u64 *v = bpf_map_lookup_elem(&stats_map, &idx);
 	if (v)
-		*v += 1;
+		*v += n;
+}
+
+static __always_inline void stat_inc(__u32 idx)
+{
+	stat_add(idx, 1);
 }
 
 struct packet {
@@ -204,8 +213,10 @@ static __always_inline int handle_udp(struct __sk_buff *skb, struct packet *p)
 	if (bpf_map_lookup_elem(&udp_block_map, &dport) ||
 	    bpf_map_lookup_elem(&udp_block_map, &any)) {
 		stat_inc(STAT_UDP_DROPPED);
+		stat_add(STAT_UDP_DROPPED_BYTES, skb->len);
 		return TC_ACT_SHOT;
 	}
+	stat_add(STAT_UDP_PASSED_BYTES, skb->len);
 	return TC_ACT_OK;
 }
 
@@ -239,6 +250,16 @@ int tc_ingress(struct __sk_buff *skb)
 	__u16 dport, sport;
 	__u32 new_daddr, new_dport;
 	__u32 l3_csum_off, l4_csum_off;
+	struct ethhdr *eth;
+	void *data_end;
+
+	// IPv6 is not intercepted; account for it so bypass traffic is visible.
+	eth = (void *)(long)skb->data;
+	data_end = (void *)(long)skb->data_end;
+	if ((void *)(eth + 1) <= data_end && eth->h_proto == bpf_htons(ETH_P_IPV6)) {
+		stat_add(STAT_IPV6_BYTES, skb->len);
+		return TC_ACT_OK;
+	}
 
 	if (parse_ip(skb, &p))
 		return TC_ACT_OK;
@@ -247,8 +268,10 @@ int tc_ingress(struct __sk_buff *skb)
 
 	if (p.ip->protocol == IPPROTO_UDP)
 		return handle_udp(skb, &p);
-	if (p.ip->protocol != IPPROTO_TCP)
+	if (p.ip->protocol != IPPROTO_TCP) {
+		stat_add(STAT_OTHER_BYTES, skb->len);
 		return TC_ACT_OK;
+	}
 
 	cfg = bpf_map_lookup_elem(&cfg_map, &zero);
 	if (!cfg)
@@ -283,20 +306,26 @@ int tc_ingress(struct __sk_buff *skb)
 		// Only a fresh SYN may create a flow.  Every later packet must
 		// match an existing entry, otherwise we would rewrite return
 		// traffic for unrelated sockets.
-		if (!(p.tcp->syn && !p.tcp->ack))
+		if (!(p.tcp->syn && !p.tcp->ack)) {
+			stat_add(STAT_OTHER_BYTES, skb->len);
 			return TC_ACT_OK;
+		}
 
 		fresh.daddr = daddr;
 		fresh.dport = dport;
 		fresh.dscp = p.ip->tos >> 2;
 		fresh.ts = bpf_ktime_get_ns();
-		if (bpf_map_update_elem(&flow_map, &key, &fresh, BPF_ANY))
+		if (bpf_map_update_elem(&flow_map, &key, &fresh, BPF_ANY)) {
+			stat_add(STAT_OTHER_BYTES, skb->len);
 			return TC_ACT_OK;
+		}
 		stat_inc(STAT_NEW_FLOWS);
 
 		val = bpf_map_lookup_elem(&flow_map, &key);
-		if (!val)
+		if (!val) {
+			stat_add(STAT_OTHER_BYTES, skb->len);
 			return TC_ACT_OK;
+		}
 	}
 
 	l3_csum_off = sizeof(struct ethhdr) + offsetof(struct iphdr, check);

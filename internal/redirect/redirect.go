@@ -55,11 +55,15 @@ const (
 	// dscpOffset locates the IPv4 DSCP byte in flow_value.
 	dscpOffset = 6
 
-	statIngress    = 0
-	statRedirected = 1
-	statEgress     = 2
-	statNewFlows   = 3
-	statUDPDropped = 4
+	statIngress         = 0
+	statRedirected      = 1
+	statEgress          = 2
+	statNewFlows        = 3
+	statUDPDropped      = 4
+	statUDPPassedBytes  = 5
+	statUDPDroppedBytes = 6
+	statIPv6Bytes       = 7
+	statOtherBytes      = 8
 )
 
 // Config describes where intercepted traffic should be delivered.
@@ -89,6 +93,10 @@ type Stats struct {
 	EgressPackets     uint64
 	NewFlows          uint64
 	UDPDropped        uint64
+	UDPPassedBytes    uint64
+	UDPDroppedBytes   uint64
+	IPv6Bytes         uint64
+	OtherBytes        uint64
 }
 
 // Redirector owns the loaded eBPF collection and its TCX links.
@@ -450,6 +458,18 @@ func (r *Redirector) Stats() (Stats, error) {
 		return Stats{}, err
 	}
 	if s.UDPDropped, err = read(statUDPDropped); err != nil {
+		return Stats{}, err
+	}
+	if s.UDPPassedBytes, err = read(statUDPPassedBytes); err != nil {
+		return Stats{}, err
+	}
+	if s.UDPDroppedBytes, err = read(statUDPDroppedBytes); err != nil {
+		return Stats{}, err
+	}
+	if s.IPv6Bytes, err = read(statIPv6Bytes); err != nil {
+		return Stats{}, err
+	}
+	if s.OtherBytes, err = read(statOtherBytes); err != nil {
 		return Stats{}, err
 	}
 	return s, nil

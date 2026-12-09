@@ -173,6 +173,10 @@ func TestTCDataPath(t *testing.T) {
 	if ret, _, err := ingress.Test(buildUDPPacket(clientIP, 4444, interceptIP, 443)); err != nil || ret != 0 {
 		t.Fatalf("local UDP/443: ret=%d err=%v, want TC_ACT_OK", ret, err)
 	}
+	ipv6 := buildIPv6Packet()
+	if ret, _, err := ingress.Test(ipv6); err != nil || ret != 0 {
+		t.Fatalf("IPv6: ret=%d err=%v, want TC_ACT_OK", ret, err)
+	}
 	rs := &Redirector{flow: flow, stats: coll.Maps[mapStats]}
 	st, err := rs.Stats()
 	if err != nil {
@@ -180,6 +184,15 @@ func TestTCDataPath(t *testing.T) {
 	}
 	if st.UDPDropped != 1 {
 		t.Errorf("UDP dropped counter = %d, want 1", st.UDPDropped)
+	}
+	if st.UDPPassedBytes != 42 {
+		t.Errorf("UDP passed bytes = %d, want 42", st.UDPPassedBytes)
+	}
+	if st.UDPDroppedBytes != 42 {
+		t.Errorf("UDP dropped bytes = %d, want 42", st.UDPDroppedBytes)
+	}
+	if st.IPv6Bytes != uint64(len(ipv6)) {
+		t.Errorf("IPv6 bytes = %d, want %d", st.IPv6Bytes, len(ipv6))
 	}
 
 	egress := coll.Programs[progEgress]
@@ -335,4 +348,16 @@ func setDSCP(pkt []byte, dscp uint8) {
 	ip[1] = dscp << 2
 	ip[10], ip[11] = 0, 0
 	binary.BigEndian.PutUint16(ip[10:12], checksum(ip))
+}
+
+func buildIPv6Packet() []byte {
+	pkt := make([]byte, 14+40)
+	binary.BigEndian.PutUint16(pkt[12:14], 0x86dd)
+	ip := pkt[14:]
+	ip[0] = 0x60
+	ip[6] = 59 // no next header
+	ip[7] = 64
+	copy(ip[8:24], net.ParseIP("2001:db8::1").To16())
+	copy(ip[24:40], net.ParseIP("2001:db8::2").To16())
+	return pkt
 }

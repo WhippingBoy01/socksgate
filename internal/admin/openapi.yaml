@@ -301,6 +301,10 @@ components:
         egress_packets: {type: integer}
         new_flows: {type: integer}
         udp_dropped: {type: integer}
+        udp_passed_bytes: {type: integer}
+        udp_dropped_bytes: {type: integer}
+        ipv6_bytes: {type: integer}
+        other_bytes: {type: integer}
     Flow:
       type: object
       properties:

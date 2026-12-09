@@ -167,6 +167,10 @@ func (r *Runtime) Status() admin.Status {
 				EgressPackets:     counters.EgressPackets,
 				NewFlows:          counters.NewFlows,
 				UDPDropped:        counters.UDPDropped,
+				UDPPassedBytes:    counters.UDPPassedBytes,
+				UDPDroppedBytes:   counters.UDPDroppedBytes,
+				IPv6Bytes:         counters.IPv6Bytes,
+				OtherBytes:        counters.OtherBytes,
 			}
 		}
 	}

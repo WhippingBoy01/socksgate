@@ -220,6 +220,17 @@
   }
   .path-hop { font: 9px var(--font-mono); min-height: 11px; white-space: nowrap; }
   .path-error { margin-top: 8px; font: 12px var(--font-mono); color: var(--muted); }
+  .bypass-card { margin-top: 12px; }
+  .bypass-bar { display: flex; height: 8px; margin-top: 14px; border-radius: 999px; overflow: hidden; background: var(--panel-2); }
+  .bypass-bar .seg { height: 100%; width: 0; transition: width .3s ease; }
+  .seg.udp, .sw.udp { background: #38bdf8; }
+  .seg.drop, .sw.drop { background: var(--bad); }
+  .seg.ipv6, .sw.ipv6 { background: #c084fc; }
+  .seg.other, .sw.other { background: var(--muted); }
+  .bypass-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .bypass-legend span { display: flex; align-items: center; gap: 6px; }
+  .bypass-legend b { color: var(--text); font-family: var(--font-mono); font-weight: 600; }
+  .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
   .path-error.bad { color: var(--bad); }
   .path-dot.run { animation: path-travel 1.2s linear infinite; }
   .path-icon { display: flex; justify-content: center; margin-bottom: 2px; color: var(--accent); }
@@ -443,6 +454,26 @@
         <span class="hint" id="upstreams-hint"></span>
       </div>
       <div id="path-cards" class="path-list"></div>
+
+      <div class="card path-card bypass-card">
+        <div class="path-head">
+          <span class="path-name">not proxied</span>
+          <span class="badge idle">bypass</span>
+          <span class="path-stats mono muted" id="bypass-total">-</span>
+        </div>
+        <div class="bypass-bar" aria-hidden="true">
+          <span id="bypass-seg-udp" class="seg udp"></span>
+          <span id="bypass-seg-drop" class="seg drop"></span>
+          <span id="bypass-seg-ipv6" class="seg ipv6"></span>
+          <span id="bypass-seg-other" class="seg other"></span>
+        </div>
+        <div class="bypass-legend">
+          <span><i class="sw udp"></i>UDP forwarded <b id="bypass-udp">-</b></span>
+          <span><i class="sw drop"></i>UDP blocked <b id="bypass-udp-drop">-</b></span>
+          <span><i class="sw ipv6"></i>IPv6 <b id="bypass-ipv6">-</b></span>
+          <span><i class="sw other"></i>Other <b id="bypass-other">-</b></span>
+        </div>
+      </div>
     </div>
 
   </section>
@@ -652,6 +683,7 @@ async function refreshStatus() {
     $('v-bytes-dir').textContent = '↑ ' + fmtBytes(up) + ' · ↓ ' + fmtBytes(down);
 
     const e = st.ebpf;
+    updateBypass(e);
     $('v-redirected').textContent = e ? intFmt.format(e.redirected_packets) : '-';
     $('v-ingress').textContent = e ? intFmt.format(e.ingress_packets) + ' ingress · ' + intFmt.format(e.egress_packets) + ' egress' : 'eBPF counters unavailable';
     $('v-flows').textContent = e ? intFmt.format(e.new_flows) : '-';
@@ -1066,6 +1098,21 @@ function pathIcon(name) {
   el.className = 'path-icon';
   el.innerHTML = PATH_ICONS[name] || '';
   return el;
+}
+
+function updateBypass(e) {
+  const vals = {
+    udp: e ? e.udp_passed_bytes || 0 : 0,
+    drop: e ? e.udp_dropped_bytes || 0 : 0,
+    ipv6: e ? e.ipv6_bytes || 0 : 0,
+    other: e ? e.other_bytes || 0 : 0,
+  };
+  const total = vals.udp + vals.drop + vals.ipv6 + vals.other;
+  $('bypass-total').textContent = total ? fmtBytes(total) + ' bypassed' : 'no bypassed traffic';
+  for (const [key, id] of [['udp', 'bypass-udp'], ['drop', 'bypass-udp-drop'], ['ipv6', 'bypass-ipv6'], ['other', 'bypass-other']]) {
+    $(id).textContent = fmtBytes(vals[key]);
+    $('bypass-seg-' + key).style.width = total ? ((vals[key] / total) * 100).toFixed(1) + '%' : '0%';
+  }
 }
 
 function pathSignature(list) {

@@ -92,6 +92,10 @@ type EBPFStats struct {
 	EgressPackets     uint64 `json:"egress_packets"`
 	NewFlows          uint64 `json:"new_flows"`
 	UDPDropped        uint64 `json:"udp_dropped"`
+	UDPPassedBytes    uint64 `json:"udp_passed_bytes"`
+	UDPDroppedBytes   uint64 `json:"udp_dropped_bytes"`
+	IPv6Bytes         uint64 `json:"ipv6_bytes"`
+	OtherBytes        uint64 `json:"other_bytes"`
 }
 
 // ConfigDocument is the YAML configuration with secrets redacted.
@@ -560,6 +564,11 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"redirected\"} %d\n", e.RedirectedPackets)
 		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"egress\"} %d\n", e.EgressPackets)
 		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"udp_dropped\"} %d\n", e.UDPDropped)
+		b.WriteString("# HELP socksgate_ebpf_bypass_bytes_total Bytes that did not enter the upstream pool.\n# TYPE socksgate_ebpf_bypass_bytes_total counter\n")
+		fmt.Fprintf(&b, "socksgate_ebpf_bypass_bytes_total{reason=\"udp\"} %d\n", e.UDPPassedBytes)
+		fmt.Fprintf(&b, "socksgate_ebpf_bypass_bytes_total{reason=\"udp_blocked\"} %d\n", e.UDPDroppedBytes)
+		fmt.Fprintf(&b, "socksgate_ebpf_bypass_bytes_total{reason=\"ipv6\"} %d\n", e.IPv6Bytes)
+		fmt.Fprintf(&b, "socksgate_ebpf_bypass_bytes_total{reason=\"other\"} %d\n", e.OtherBytes)
 		b.WriteString("# HELP socksgate_ebpf_new_flows_total Flows installed in the redirect table.\n# TYPE socksgate_ebpf_new_flows_total counter\n")
 		fmt.Fprintf(&b, "socksgate_ebpf_new_flows_total %d\n", e.NewFlows)
 	}
