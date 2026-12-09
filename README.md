@@ -137,6 +137,8 @@ for blocking syscalls as needed.
 
 ## Configuration
 
+All of socksgate's own settings live in one YAML file. The file name is
+arbitrary (`socks.conf`, `gateway.yaml`, ...); pass it with `-config`.
 See [`config.example.yaml`](config.example.yaml). Minimal setup:
 
 ```yaml
