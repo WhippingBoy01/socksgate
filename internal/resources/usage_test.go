@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -31,7 +32,7 @@ func TestSampler(t *testing.T) {
 	}
 
 	// Within the cache interval the same value is returned.
-	if cached := s.Sample(); cached != first {
+	if cached := s.Sample(); !reflect.DeepEqual(cached, first) {
 		t.Errorf("sample within cache interval changed: %+v vs %+v", cached, first)
 	}
 

@@ -417,6 +417,11 @@
           <div id="legend-cpu" class="legend"></div>
         </div>
         <div class="card chart-card">
+          <div class="chart-title"><span class="label">Per-core CPU</span><span class="unit">%</span></div>
+          <canvas id="chart-cores" aria-label="Per-core CPU chart" role="img"></canvas>
+          <div id="legend-cores" class="legend"></div>
+        </div>
+        <div class="card chart-card">
           <div class="chart-title"><span class="label">Process memory</span><span class="unit">MiB</span></div>
           <canvas id="chart-mem" aria-label="Process memory chart" role="img"></canvas>
           <div id="legend-mem" class="legend"></div>
@@ -612,6 +617,7 @@ const state = {
   flowSort: { key: 'age', dir: 1 },
   history: new Map(),
   procHistory: { cpu: [], rss: [] },
+  coreHistory: new Map(),
   udpHistory: [],
   lastSample: null,
 };
@@ -1058,6 +1064,18 @@ function recordHistory(upstreams, process, ebpf) {
 
   pushCapped(state.procHistory.cpu, Number(process.cpu_percent) || 0);
   pushCapped(state.procHistory.rss, (Number(process.rss_bytes) || 0) / 1024 / 1024);
+
+  const cores = process.cores || [];
+  const present = new Set(cores.map((c) => String(c.cpu)));
+  for (const key of state.coreHistory.keys()) {
+    if (!present.has(key)) state.coreHistory.delete(key);
+  }
+  for (const c of cores) {
+    const key = String(c.cpu);
+    let values = state.coreHistory.get(key);
+    if (!values) { values = []; state.coreHistory.set(key, values); }
+    pushCapped(values, Number(c.percent) || 0);
+  }
 }
 
 function niceMax(v) {
@@ -1194,6 +1212,12 @@ function refreshGraphs() {
   drawChart($('chart-rate'), rate);
   renderLegend('legend-latency', latency, (v) => fmtNum(v) + ' ms');
   renderLegend('legend-rate', rate, (v) => fmtNum(v) + ' MiB/s');
+
+  const coreSeries = [...state.coreHistory.entries()]
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([cpu, values], i) => ({ name: 'cpu' + cpu, color: CHART_COLORS[i % CHART_COLORS.length], values }));
+  drawChart($('chart-cores'), coreSeries);
+  renderLegend('legend-cores', coreSeries, (v) => fmtNum(v) + ' %');
 
   const cpu = [{ name: 'process', color: CHART_COLORS[0], values: state.procHistory.cpu }];
   const mem = [{ name: 'rss', color: CHART_COLORS[1], values: state.procHistory.rss }];
@@ -1476,7 +1500,7 @@ $('theme-toggle').addEventListener('click', () => {
 // Redraw charts on container resize without throttling.
 if (window.ResizeObserver) {
   const ro = new ResizeObserver(() => refreshGraphs());
-  for (const id of ['chart-latency', 'chart-rate', 'chart-cpu', 'chart-mem', 'chart-udp']) ro.observe($(id));
+  for (const id of ['chart-latency', 'chart-rate', 'chart-cpu', 'chart-cores', 'chart-mem', 'chart-udp']) ro.observe($(id));
 }
 
 renderIconLegend();

@@ -78,17 +78,24 @@ type UpstreamSummary struct {
 }
 
 // ProcessStats is the live CPU, memory and thread usage of socksgate.
+// CoreStats is the busy percentage of one CPU.
+type CoreStats struct {
+	CPU     int     `json:"cpu"`
+	Percent float64 `json:"percent"`
+}
+
 type ProcessStats struct {
-	CPUs             int     `json:"cpus"`
-	CPUPercent       float64 `json:"cpu_percent"`
-	RSSBytes         uint64  `json:"rss_bytes"`
-	MemoryLimitBytes uint64  `json:"memory_limit_bytes"`
-	GoHeapBytes      uint64  `json:"go_heap_bytes"`
-	Threads          int     `json:"threads"`
-	Goroutines       int     `json:"goroutines"`
-	Load1            float64 `json:"load1"`
-	Load5            float64 `json:"load5"`
-	Load15           float64 `json:"load15"`
+	CPUs             int         `json:"cpus"`
+	Cores            []CoreStats `json:"cores,omitempty"`
+	CPUPercent       float64     `json:"cpu_percent"`
+	RSSBytes         uint64      `json:"rss_bytes"`
+	MemoryLimitBytes uint64      `json:"memory_limit_bytes"`
+	GoHeapBytes      uint64      `json:"go_heap_bytes"`
+	Threads          int         `json:"threads"`
+	Goroutines       int         `json:"goroutines"`
+	Load1            float64     `json:"load1"`
+	Load5            float64     `json:"load5"`
+	Load15           float64     `json:"load15"`
 }
 
 // EBPFStats mirrors the packet counters of the redirect programs.
