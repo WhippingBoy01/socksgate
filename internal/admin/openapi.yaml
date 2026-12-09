@@ -317,14 +317,6 @@ components:
       type: object
       properties:
         cpus: {type: integer, description: Effective CPU count}
-        cores:
-          type: array
-          description: Busy percentage per CPU
-          items:
-            type: object
-            properties:
-              cpu: {type: integer}
-              percent: {type: number}
         cpu_percent: {type: number, description: Percent of one core}
         rss_bytes: {type: integer}
         memory_limit_bytes: {type: integer}

@@ -155,13 +155,8 @@ func (r *Runtime) Status() admin.Status {
 		Socks:         r.metrics.Snapshot(),
 	}
 	u := r.sampler.Sample()
-	cores := make([]admin.CoreStats, 0, len(u.Cores))
-	for _, c := range u.Cores {
-		cores = append(cores, admin.CoreStats{CPU: c.CPU, Percent: c.Percent})
-	}
 	st.Process = admin.ProcessStats{
 		CPUs:             u.CPUs,
-		Cores:            cores,
 		CPUPercent:       u.CPUPercent,
 		RSSBytes:         u.RSSBytes,
 		MemoryLimitBytes: u.MemoryLimitBytes,

@@ -383,7 +383,6 @@
     <label class="token-field">Token
       <input id="token" type="password" placeholder="optional" autocomplete="off" spellcheck="false" aria-label="API bearer token">
     </label>
-    <button id="token-connect" class="ghost" type="button" title="Apply the token and reconnect">Connect</button>
     <button id="theme-toggle" class="icon ghost" type="button" aria-label="Switch theme" title="Switch theme">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
@@ -413,7 +412,7 @@
           <div id="legend-rate" class="legend"></div>
         </div>
         <div class="card chart-card">
-          <div class="chart-title"><span class="label">Process CPU</span><span class="unit" id="cpu-unit">% of one core</span></div>
+          <div class="chart-title"><span class="label">Process CPU</span><span class="unit">% of one core</span></div>
           <canvas id="chart-cpu" aria-label="Process CPU chart" role="img"></canvas>
           <div id="legend-cpu" class="legend"></div>
         </div>
@@ -605,15 +604,12 @@ const state = {
   upstreams: [],
   interface: '',
   strategy: '',
-  cpus: 1,
-  load1: 0,
   path: new Map(),
   pathSig: '',
   flows: [],
   flowSort: { key: 'age', dir: 1 },
   history: new Map(),
   procHistory: { cpu: [], rss: [] },
-  coreHistory: new Map(),
   udpHistory: [],
   lastSample: null,
 };
@@ -624,17 +620,6 @@ $('token').addEventListener('input', () => {
   sessionStorage.setItem('socksgate.token', state.token);
 });
 $('token').addEventListener('change', () => { refreshStatus(); if (state.tab === 'flows') refreshFlows(); });
-$('token-connect').addEventListener('click', () => {
-  state.token = $('token').value.trim();
-  sessionStorage.setItem('socksgate.token', state.token);
-  refreshStatus();
-  if (state.tab === 'flows') refreshFlows();
-});
-window.addEventListener('error', (ev) => setBanner('UI error: ' + ev.message));
-window.addEventListener('unhandledrejection', (ev) => {
-  const reason = ev.reason;
-  setBanner('UI error: ' + (reason && reason.message ? reason.message : reason));
-});
 
 function setBanner(msg) {
   const b = $('banner');
@@ -763,9 +748,6 @@ async function refreshStatus() {
 
     state.interface = st.interface || '';
     state.strategy = st.strategy || '';
-    state.cpus = Number(pr.cpus) || 1;
-    state.load1 = Number(pr.load1) || 0;
-    $('cpu-unit').textContent = '% of 1 core · ' + state.cpus + ' cores';
     state.upstreams = st.upstreams || [];
     renderUpstreamFilter(state.upstreams);
     renderGroupFilter(state.upstreams);
@@ -1071,18 +1053,6 @@ function recordHistory(upstreams, process, ebpf) {
 
   pushCapped(state.procHistory.cpu, Number(process.cpu_percent) || 0);
   pushCapped(state.procHistory.rss, (Number(process.rss_bytes) || 0) / 1024 / 1024);
-
-  const cores = process.cores || [];
-  const present = new Set(cores.map((c) => String(c.cpu)));
-  for (const key of state.coreHistory.keys()) {
-    if (!present.has(key)) state.coreHistory.delete(key);
-  }
-  for (const c of cores) {
-    const key = String(c.cpu);
-    let values = state.coreHistory.get(key);
-    if (!values) { values = []; state.coreHistory.set(key, values); }
-    pushCapped(values, Number(c.percent) || 0);
-  }
 }
 
 function niceMax(v) {
@@ -1147,31 +1117,21 @@ function drawChart(canvas, series) {
 
   for (const s of series) {
     if (!s.values.length) continue;
-    if (s.values.length === 1) {
-      const y = pad.t + h - (Math.min(s.values[0], max) / max) * h;
-      ctx.fillStyle = s.color;
-      ctx.beginPath();
-      ctx.arc(pad.l + w, y, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-      continue;
-    }
     const pts = s.values.map((v, i) => [
       pad.l + w - ((s.values.length - 1 - i) / (HISTORY_MAX - 1)) * w,
       pad.t + h - (Math.min(v, max) / max) * h,
     ]);
 
-    if (s.fill !== false) {
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pad.t + h);
-      for (const p of pts) ctx.lineTo(p[0], p[1]);
-      ctx.lineTo(pts[pts.length - 1][0], pad.t + h);
-      ctx.closePath();
-      const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + h);
-      grad.addColorStop(0, hexToRgba(s.color, 0.22));
-      grad.addColorStop(1, hexToRgba(s.color, 0));
-      ctx.fillStyle = grad;
-      ctx.fill();
-    }
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pad.t + h);
+    for (const p of pts) ctx.lineTo(p[0], p[1]);
+    ctx.lineTo(pts[pts.length - 1][0], pad.t + h);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + h);
+    grad.addColorStop(0, hexToRgba(s.color, 0.22));
+    grad.addColorStop(1, hexToRgba(s.color, 0));
+    ctx.fillStyle = grad;
+    ctx.fill();
 
     ctx.strokeStyle = s.color;
     ctx.lineWidth = 1.8;
@@ -1206,7 +1166,7 @@ function renderLegend(id, series, format) {
     const val = document.createElement('span');
     val.className = 'val';
     const last = s.values.length ? s.values[s.values.length - 1] : 0;
-    val.textContent = (s.format || format)(last);
+    val.textContent = format(last);
     item.append(swatch, name, val);
     el.append(item);
   }
@@ -1230,27 +1190,10 @@ function refreshGraphs() {
   renderLegend('legend-latency', latency, (v) => fmtNum(v) + ' ms');
   renderLegend('legend-rate', rate, (v) => fmtNum(v) + ' MiB/s');
 
-  const coreEntries = [...state.coreHistory.entries()].sort((a, b) => Number(a[0]) - Number(b[0]));
-  const coreSeries = coreEntries.map(([cpu, values], i, all) => ({
-    name: 'cpu' + cpu,
-    color: 'hsl(' + Math.round((i * 360) / Math.max(all.length, 1)) + ' 72% 62%)',
-    width: 1.2,
-    fill: false,
-    values,
-  }));
-  const cpu = [
-    {
-      name: 'process',
-      color: CHART_COLORS[0],
-      width: 2.6,
-      values: state.procHistory.cpu,
-      format: (v) => fmtNum(v) + ' % · ' + (v / 100).toFixed(1) + ' / ' + state.cpus + ' cores',
-    },
-    ...coreSeries,
-  ];
+  const cpu = [{ name: 'process', color: CHART_COLORS[0], values: state.procHistory.cpu }];
   const mem = [{ name: 'rss', color: CHART_COLORS[1], values: state.procHistory.rss }];
   const udp = [{ name: 'dropped', color: CHART_COLORS[3], values: state.udpHistory }];
-  drawChart($('chart-cpu'), [...cpu].reverse());
+  drawChart($('chart-cpu'), cpu);
   drawChart($('chart-mem'), mem);
   drawChart($('chart-udp'), udp);
   renderLegend('legend-cpu', cpu, (v) => fmtNum(v) + ' %');
