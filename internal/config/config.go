@@ -64,7 +64,7 @@ type Config struct {
 	WireGuard []WireGuardConfig `yaml:"wireguard,omitempty"`
 	// RoutingFallbackGroup is used when a matched group has no usable
 	// upstream. Empty means "all upstreams".
-	RoutingFallbackGroup string           `yaml:"routing_fallback_group"`
+	RoutingFallbackGroup string           `yaml:"routing_fallback_group,omitempty"`
 	Sniff                SniffConfig      `yaml:"sniff"`
 	Upstreams            []UpstreamConfig `yaml:"upstreams"`
 	Selection            SelectionConfig  `yaml:"selection"`
@@ -77,11 +77,11 @@ type AdminConfig struct {
 	// Listen is the HTTP address, e.g. "127.0.0.1:9090". Empty disables it.
 	Listen string `yaml:"listen"`
 	// Token is an optional bearer token required for /api and /metrics.
-	Token string `yaml:"token"`
+	Token string `yaml:"token,omitempty"`
 	// ReadonlyToken is an optional bearer token that only grants access to
 	// the read-only monitoring endpoints (status, upstreams, flows, monitor
 	// and Prometheus metrics). It requires Token to be set.
-	ReadonlyToken string `yaml:"readonly_token"`
+	ReadonlyToken string `yaml:"readonly_token,omitempty"`
 	// GUI controls whether the web UI is served at /. It defaults to true.
 	GUI *bool `yaml:"gui,omitempty"`
 	// TLS switches HTTPS. Nil means auto: HTTPS when listening on a
@@ -128,22 +128,22 @@ type SniffConfig struct {
 type UpstreamConfig struct {
 	Name string `yaml:"name"`
 	// Type is "socks5" (default) or "wireguard".
-	Type string `yaml:"type"`
+	Type string `yaml:"type,omitempty"`
 	// URL is the SOCKS5 URL for type socks5, e.g.
 	// socks5://user:pass@proxy.example.com:1080
-	URL string `yaml:"url"`
+	URL string `yaml:"url,omitempty"`
 	// Interface is the WireGuard interface for type wireguard (e.g. wg0).
 	// For type socks5 it optionally binds the connection to the SOCKS5
 	// server to that interface, so the proxy is reached through the tunnel.
-	Interface string `yaml:"interface"`
+	Interface string `yaml:"interface,omitempty"`
 	// Weight is the relative share when load balancing (default 1).
 	Weight int `yaml:"weight"`
 	// Priority groups upstreams: lower values are used first, higher values
 	// act as failover/fallback (default 0).
 	Priority int `yaml:"priority"`
 	// Group places the upstream in a routing group.
-	Group  string        `yaml:"group"`
-	Health *HealthConfig `yaml:"health"`
+	Group  string        `yaml:"group,omitempty"`
+	Health *HealthConfig `yaml:"health,omitempty"`
 }
 
 // WireGuardConfig describes a WireGuard interface that socksgate creates and
@@ -234,7 +234,7 @@ type RouteConfig struct {
 // HealthConfig controls upstream health checking. Zero values inherit from
 // the global health section (or built-in defaults).
 type HealthConfig struct {
-	Enabled          *bool    `yaml:"enabled"`
+	Enabled          *bool    `yaml:"enabled,omitempty"`
 	Interval         Duration `yaml:"interval"`
 	Timeout          Duration `yaml:"timeout"`
 	Probe            string   `yaml:"probe"` // tcp, socks5, connect

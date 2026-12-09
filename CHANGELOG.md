@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Unset optional fields (`health`, `enabled`, admin tokens, empty upstream
+  `type`/`url`/`interface`, fallback group, ...) are no longer serialized as
+  `null` or empty strings in the configuration document.
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

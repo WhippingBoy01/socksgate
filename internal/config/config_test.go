@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 const minimal = `
@@ -359,5 +361,25 @@ func TestAdminTLS(t *testing.T) {
 	}
 	if _, err := Load([]byte(minimal + "admin: {tls_cert: /tmp/c.pem, tls_key: /tmp/k.pem}\n")); err == nil {
 		t.Fatal("expected an error for TLS without a listener")
+	}
+}
+
+func TestMarshalOmitsUnset(t *testing.T) {
+	cfg, err := Load([]byte(minimal))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unwanted := range []string{
+		"health: null", "enabled: null", `url: ""`, `interface: ""`,
+		`type: ""`, `group: ""`, `routing_fallback_group: ""`,
+		`token: ""`, `readonly_token: ""`, "mtu: 0", "listen_port: 0",
+	} {
+		if strings.Contains(string(out), unwanted) {
+			t.Errorf("marshaled config still contains %q", unwanted)
+		}
 	}
 }
