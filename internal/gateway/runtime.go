@@ -24,7 +24,7 @@ import (
 
 // SecretPlaceholder replaces passwords in API responses. When a submitted
 // configuration still contains it, the running secret is restored.
-const SecretPlaceholder = "__SOCKSGATE_SECRET__" // #nosec G101 -- redaction marker, not a credential
+const SecretPlaceholder = config.SecretPlaceholder // #nosec G101 -- redaction marker, not a credential
 
 // Options configures a Runtime.
 type Options struct {
@@ -285,6 +285,15 @@ func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec
 	}), nil
 }
 
+// sameSlice treats nil and empty slices as equal (a YAML round trip can turn
+// one into the other).
+func sameSlice[T any](a, b []T) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
+	return reflect.DeepEqual(a, b)
+}
+
 func changedUpstreamSections(old, new *config.Config) []string {
 	var out []string
 	if !reflect.DeepEqual(old.Upstreams, new.Upstreams) {
@@ -298,6 +307,9 @@ func changedUpstreamSections(old, new *config.Config) []string {
 	}
 	if old.Relay.DialTimeout != new.Relay.DialTimeout {
 		out = append(out, "relay.dial_timeout")
+	}
+	if !sameSlice(old.Routing, new.Routing) || old.RoutingFallbackGroup != new.RoutingFallbackGroup {
+		out = append(out, "routing")
 	}
 	return out
 }
@@ -316,6 +328,12 @@ func restartRequiredFields(old, new *config.Config) []string {
 	if !reflect.DeepEqual(old.Admin, new.Admin) {
 		out = append(out, "admin")
 	}
+	if !sameSlice(old.BlockUDPPorts, new.BlockUDPPorts) {
+		out = append(out, "block_udp_ports")
+	}
+	if !sameSlice(old.WireGuard, new.WireGuard) {
+		out = append(out, "wireguard")
+	}
 	return out
 }
 
@@ -330,6 +348,19 @@ func redactConfig(cfg *config.Config) *config.Config {
 	}
 	if out.Admin.ReadonlyToken != "" {
 		out.Admin.ReadonlyToken = SecretPlaceholder
+	}
+	out.WireGuard = append([]config.WireGuardConfig(nil), cfg.WireGuard...)
+	for i := range out.WireGuard {
+		wg := &out.WireGuard[i]
+		if wg.PrivateKey != "" {
+			wg.PrivateKey = SecretPlaceholder
+		}
+		wg.Peers = append([]config.WireGuardPeer(nil), wg.Peers...)
+		for j := range wg.Peers {
+			if wg.Peers[j].PresharedKey != "" {
+				wg.Peers[j].PresharedKey = SecretPlaceholder
+			}
+		}
 	}
 	return &out
 }
@@ -352,6 +383,40 @@ func mergeSecrets(newCfg, oldCfg *config.Config) (*config.Config, error) {
 	}
 	if newCfg.Admin.ReadonlyToken == SecretPlaceholder {
 		newCfg.Admin.ReadonlyToken = oldCfg.Admin.ReadonlyToken
+	}
+
+	oldTunnels := make(map[string]config.WireGuardConfig, len(oldCfg.WireGuard))
+	for _, wg := range oldCfg.WireGuard {
+		oldTunnels[wg.Interface] = wg
+	}
+	for i := range newCfg.WireGuard {
+		wg := &newCfg.WireGuard[i]
+		if wg.PrivateKey == SecretPlaceholder {
+			old, ok := oldTunnels[wg.Interface]
+			if !ok {
+				return nil, fmt.Errorf("wireguard %q contains the secret placeholder but does not exist in the running configuration", wg.Interface)
+			}
+			wg.PrivateKey = old.PrivateKey
+		}
+		for j := range wg.Peers {
+			peer := &wg.Peers[j]
+			if peer.PresharedKey != SecretPlaceholder {
+				continue
+			}
+			restored := ""
+			if old, ok := oldTunnels[wg.Interface]; ok {
+				for _, oldPeer := range old.Peers {
+					if oldPeer.PublicKey == peer.PublicKey {
+						restored = oldPeer.PresharedKey
+						break
+					}
+				}
+			}
+			if restored == "" {
+				return nil, fmt.Errorf("wireguard %q peer %q: cannot restore preshared key", wg.Interface, peer.PublicKey)
+			}
+			peer.PresharedKey = restored
+		}
 	}
 
 	oldURLs := make(map[string]string, len(oldCfg.Upstreams))

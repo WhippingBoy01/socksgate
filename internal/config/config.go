@@ -3,6 +3,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 )
+
+// SecretPlaceholder marks redacted secrets in API responses. A submitted
+// configuration may contain it, in which case the running secret is restored.
+const SecretPlaceholder = "__SOCKSGATE_SECRET__"
 
 // Duration is a time.Duration that unmarshals from strings like "15s".
 type Duration time.Duration
@@ -49,6 +54,8 @@ type Config struct {
 	BlockUDPPorts []uint16 `yaml:"block_udp_ports"`
 	// Routing selects upstream groups by source, destination, domain or port.
 	Routing []RouteConfig `yaml:"routing"`
+	// WireGuard tunnels managed by socksgate (created and deleted by it).
+	WireGuard []WireGuardConfig `yaml:"wireguard"`
 	// RoutingFallbackGroup is used when a matched group has no usable
 	// upstream. Empty means "all upstreams".
 	RoutingFallbackGroup string           `yaml:"routing_fallback_group"`
@@ -106,6 +113,41 @@ type UpstreamConfig struct {
 	// Group places the upstream in a routing group.
 	Group  string        `yaml:"group"`
 	Health *HealthConfig `yaml:"health"`
+}
+
+// WireGuardConfig describes a WireGuard interface that socksgate creates and
+// owns. Interfaces listed here are deleted again on shutdown.
+type WireGuardConfig struct {
+	// Interface is the interface name (max 15 characters), e.g. wg0.
+	Interface string `yaml:"interface"`
+	// PrivateKey is a base64 WireGuard private key.
+	PrivateKey string `yaml:"private_key"`
+	// Address is one or more CIDR addresses, at least one IPv4.
+	Address []string `yaml:"address"`
+	// MTU defaults to 1420.
+	MTU int `yaml:"mtu"`
+	// ListenPort is the local UDP port (0 = kernel-chosen).
+	ListenPort int `yaml:"listen_port"`
+	// Peers are the remote WireGuard endpoints.
+	Peers []WireGuardPeer `yaml:"peers"`
+	// Route optionally installs a policy route for this interface.
+	Route *TunnelRoute `yaml:"route"`
+}
+
+// WireGuardPeer is one WireGuard peer.
+type WireGuardPeer struct {
+	PublicKey           string   `yaml:"public_key"`
+	PresharedKey        string   `yaml:"preshared_key"`
+	Endpoint            string   `yaml:"endpoint"`
+	AllowedIPs          []string `yaml:"allowed_ips"`
+	PersistentKeepalive int      `yaml:"persistent_keepalive"`
+}
+
+// TunnelRoute installs a default route in a dedicated table plus an oif rule,
+// so only sockets bound to the interface use the tunnel.
+type TunnelRoute struct {
+	Table        int `yaml:"table"`
+	RulePriority int `yaml:"rule_priority"`
 }
 
 // RouteConfig selects an upstream group for matching traffic. Within a rule
@@ -267,6 +309,10 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	if err := c.validateWireGuard(); err != nil {
+		return err
+	}
+
 	groups := make(map[string]bool)
 	for _, u := range c.Upstreams {
 		if u.Group != "" {
@@ -337,6 +383,99 @@ func (c *Config) Validate() error {
 	}
 
 	return c.Health.Validate("global health")
+}
+
+func validWireGuardKey(s string) bool {
+	if s == SecretPlaceholder {
+		return true // restored from the running configuration
+	}
+	b, err := base64.StdEncoding.DecodeString(s)
+	return err == nil && len(b) == 32
+}
+
+func (c *Config) validateWireGuard() error {
+	seenIface := map[string]bool{}
+	seenTable := map[int]bool{}
+	seenPriority := map[int]bool{}
+
+	for i, wg := range c.WireGuard {
+		owner := fmt.Sprintf("wireguard[%d] (%s)", i, wg.Interface)
+		if wg.Interface == "" || len(wg.Interface) > 15 || strings.ContainsAny(wg.Interface, " /") || wg.Interface == "lo" {
+			return fmt.Errorf("%s: invalid interface name", owner)
+		}
+		if seenIface[wg.Interface] {
+			return fmt.Errorf("%s: duplicate interface", owner)
+		}
+		seenIface[wg.Interface] = true
+
+		if !validWireGuardKey(wg.PrivateKey) {
+			return fmt.Errorf("%s: private_key must be base64-encoded 32 bytes", owner)
+		}
+		if len(wg.Address) == 0 {
+			return fmt.Errorf("%s: at least one address is required", owner)
+		}
+		hasIPv4 := false
+		for _, a := range wg.Address {
+			ip, _, err := net.ParseCIDR(a)
+			if err != nil {
+				return fmt.Errorf("%s: invalid address %q: %w", owner, a, err)
+			}
+			if ip.To4() != nil {
+				hasIPv4 = true
+			}
+		}
+		if !hasIPv4 {
+			return fmt.Errorf("%s: at least one IPv4 address is required", owner)
+		}
+		if wg.MTU < 0 || wg.MTU > 65535 {
+			return fmt.Errorf("%s: invalid mtu %d", owner, wg.MTU)
+		}
+		if wg.ListenPort < 0 || wg.ListenPort > 65535 {
+			return fmt.Errorf("%s: invalid listen_port %d", owner, wg.ListenPort)
+		}
+		if len(wg.Peers) == 0 {
+			return fmt.Errorf("%s: at least one peer is required", owner)
+		}
+		for j, peer := range wg.Peers {
+			if !validWireGuardKey(peer.PublicKey) {
+				return fmt.Errorf("%s: peers[%d].public_key must be base64-encoded 32 bytes", owner, j)
+			}
+			if peer.PresharedKey != "" && !validWireGuardKey(peer.PresharedKey) {
+				return fmt.Errorf("%s: peers[%d].preshared_key must be base64-encoded 32 bytes", owner, j)
+			}
+			if _, _, err := net.SplitHostPort(peer.Endpoint); err != nil {
+				return fmt.Errorf("%s: peers[%d].endpoint %q must be host:port", owner, j, peer.Endpoint)
+			}
+			if len(peer.AllowedIPs) == 0 {
+				return fmt.Errorf("%s: peers[%d].allowed_ips must not be empty", owner, j)
+			}
+			for _, cidr := range peer.AllowedIPs {
+				if _, _, err := net.ParseCIDR(cidr); err != nil {
+					return fmt.Errorf("%s: peers[%d].allowed_ips: %w", owner, j, err)
+				}
+			}
+			if peer.PersistentKeepalive < 0 || peer.PersistentKeepalive > 65535 {
+				return fmt.Errorf("%s: peers[%d].persistent_keepalive must be 0-65535", owner, j)
+			}
+		}
+		if r := wg.Route; r != nil {
+			if r.Table <= 0 || r.Table == 253 || r.Table == 254 || r.Table == 255 {
+				return fmt.Errorf("%s: route.table must be a positive custom table (not 253/254/255)", owner)
+			}
+			if r.RulePriority < 1 || r.RulePriority >= 32766 {
+				return fmt.Errorf("%s: route.rule_priority must be 1-32765", owner)
+			}
+			if seenTable[r.Table] {
+				return fmt.Errorf("%s: route.table %d is already used", owner, r.Table)
+			}
+			if seenPriority[r.RulePriority] {
+				return fmt.Errorf("%s: route.rule_priority %d is already used", owner, r.RulePriority)
+			}
+			seenTable[r.Table] = true
+			seenPriority[r.RulePriority] = true
+		}
+	}
+	return nil
 }
 
 // ParseIPv4CIDR accepts an IPv4 address or CIDR and returns a network.

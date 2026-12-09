@@ -25,6 +25,7 @@ import (
 	"socksgate/internal/resources"
 	"socksgate/internal/sniff"
 	"socksgate/internal/socks"
+	wgmanager "socksgate/internal/wireguard"
 )
 
 // version is overridden at release time with -X main.version=...
@@ -74,6 +75,15 @@ func run() int {
 	defer stop()
 
 	started := time.Now()
+
+	// Interfaces listed under `wireguard:` are owned by this process and are
+	// removed again on shutdown.
+	wgTunnels, err := wgmanager.Setup(cfg, logger)
+	if err != nil {
+		logger.Error("wireguard setup", "error", err)
+		return 1
+	}
+	defer wgTunnels.Close()
 
 	localIPs, err := gateway.LocalIPv4s()
 	if err != nil {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -211,5 +212,62 @@ func TestParseIPv4CIDR(t *testing.T) {
 		if _, err := ParseIPv4CIDR(bad); err == nil {
 			t.Errorf("ParseIPv4CIDR(%q) did not fail", bad)
 		}
+	}
+}
+
+const testKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" // base64 of 32 zero bytes
+
+func TestWireGuardConfig(t *testing.T) {
+	doc := fmt.Sprintf(`
+upstreams:
+  - {name: wg, type: wireguard, interface: wg0}
+wireguard:
+  - interface: wg0
+    private_key: %s
+    address: ["10.74.230.195/32"]
+    peers:
+      - public_key: %s
+        endpoint: 198.51.100.1:51820
+        allowed_ips: ["0.0.0.0/0"]
+        persistent_keepalive: 25
+    route: {table: 51820, rule_priority: 1000}
+`, testKey, testKey)
+
+	cfg, err := Load([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.WireGuard) != 1 {
+		t.Fatalf("wireguard tunnels = %d", len(cfg.WireGuard))
+	}
+	wg := cfg.WireGuard[0]
+	if wg.Interface != "wg0" || len(wg.Peers) != 1 || wg.Route.Table != 51820 {
+		t.Fatalf("unexpected tunnel: %+v", wg)
+	}
+}
+
+func TestWireGuardInvalid(t *testing.T) {
+	base := "upstreams: [{name: wg, type: wireguard, interface: wg0}]\n"
+	tunnel := func(body string) string {
+		return base + "wireguard:\n  - interface: wg0\n" + body
+	}
+	good := fmt.Sprintf("    private_key: %s\n    address: [\"10.0.0.1/32\"]\n    peers: [{public_key: %s, endpoint: \"1.2.3.4:51820\", allowed_ips: [\"0.0.0.0/0\"]}]\n", testKey, testKey)
+
+	tests := map[string]string{
+		"bad private key": tunnel(strings.Replace(good, testKey, "nope", 1)),
+		"no address":      tunnel(fmt.Sprintf("    private_key: %s\n    peers: [{public_key: %s, endpoint: \"1.2.3.4:51820\", allowed_ips: [\"0.0.0.0/0\"]}]\n", testKey, testKey)),
+		"ipv6 only":       tunnel(fmt.Sprintf("    private_key: %s\n    address: [\"fc00::1/128\"]\n    peers: [{public_key: %s, endpoint: \"1.2.3.4:51820\", allowed_ips: [\"0.0.0.0/0\"]}]\n", testKey, testKey)),
+		"no peers":        tunnel(fmt.Sprintf("    private_key: %s\n    address: [\"10.0.0.1/32\"]\n", testKey)),
+		"bad endpoint":    tunnel(fmt.Sprintf("    private_key: %s\n    address: [\"10.0.0.1/32\"]\n    peers: [{public_key: %s, endpoint: nope, allowed_ips: [\"0.0.0.0/0\"]}]\n", testKey, testKey)),
+		"bad allowed ip":  tunnel(fmt.Sprintf("    private_key: %s\n    address: [\"10.0.0.1/32\"]\n    peers: [{public_key: %s, endpoint: \"1.2.3.4:51820\", allowed_ips: [nope]}]\n", testKey, testKey)),
+		"main table":      tunnel(fmt.Sprintf("    private_key: %s\n    address: [\"10.0.0.1/32\"]\n    peers: [{public_key: %s, endpoint: \"1.2.3.4:51820\", allowed_ips: [\"0.0.0.0/0\"]}]\n    route: {table: 254, rule_priority: 1000}\n", testKey, testKey)),
+		"bad priority":    tunnel(fmt.Sprintf("    private_key: %s\n    address: [\"10.0.0.1/32\"]\n    peers: [{public_key: %s, endpoint: \"1.2.3.4:51820\", allowed_ips: [\"0.0.0.0/0\"]}]\n    route: {table: 51820, rule_priority: 40000}\n", testKey, testKey)),
+	}
+	for name, doc := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Load([]byte(doc)); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
 	}
 }

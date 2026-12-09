@@ -1,0 +1,235 @@
+package wireguard
+
+import (
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
+	"golang.zx2c4.com/wireguard/wgctrl"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
+
+	"socksgate/internal/config"
+)
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// TestManagerSetupAndTeardown needs root and a kernel with WireGuard. It
+// creates a real interface, configures a peer and a policy route, verifies
+// everything and tears it down again.
+func TestManagerSetupAndTeardown(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+	const (
+		iface    = "sgtst0"
+		table    = 60123
+		priority = 20000
+	)
+
+	if link, err := netlink.LinkByName(iface); err == nil {
+		netlink.LinkDel(link)
+	}
+
+	privateKey, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerKey, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &config.Config{WireGuard: []config.WireGuardConfig{{
+		Interface:  iface,
+		PrivateKey: privateKey.String(),
+		Address:    []string{"10.99.99.1/32"},
+		MTU:        1420,
+		Peers: []config.WireGuardPeer{{
+			PublicKey:           peerKey.PublicKey().String(),
+			Endpoint:            "127.0.0.1:51820",
+			AllowedIPs:          []string{"0.0.0.0/0"},
+			PersistentKeepalive: 25,
+		}},
+		Route: &config.TunnelRoute{Table: table, RulePriority: priority},
+	}}}
+
+	m, err := Setup(cfg, discardLogger())
+	if err != nil {
+		if errors.Is(err, unix.EOPNOTSUPP) || strings.Contains(err.Error(), "operation not supported") {
+			t.Skipf("kernel WireGuard unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	defer m.Close()
+
+	link, err := netlink.LinkByName(iface)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := link.(*netlink.Wireguard); !ok {
+		t.Fatalf("link type = %T, want *netlink.Wireguard", link)
+	}
+
+	addrs, err := netlink.AddrList(link, netlink.FAMILY_V4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(addrs) != 1 || !addrs[0].IP.Equal(net.ParseIP("10.99.99.1")) {
+		t.Fatalf("addresses = %v", addrs)
+	}
+
+	client, err := wgctrl.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := client.Device(iface)
+	client.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dev.Peers) != 1 || dev.Peers[0].PublicKey != peerKey.PublicKey() {
+		t.Fatalf("peers = %+v", dev.Peers)
+	}
+	if dev.Peers[0].Endpoint == nil || dev.Peers[0].Endpoint.String() != "127.0.0.1:51820" {
+		t.Fatalf("endpoint = %v", dev.Peers[0].Endpoint)
+	}
+
+	rules, err := netlink.RuleList(netlink.FAMILY_V4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundRule := false
+	for _, r := range rules {
+		if r.Table == table && r.Priority == priority && r.OifName == iface {
+			foundRule = true
+		}
+	}
+	if !foundRule {
+		t.Fatalf("oif rule %d/%d for %s not installed", table, priority, iface)
+	}
+
+	routes, err := netlink.RouteListFiltered(netlink.FAMILY_V4,
+		&netlink.Route{Table: table, LinkIndex: link.Attrs().Index},
+		netlink.RT_FILTER_TABLE|netlink.RT_FILTER_OIF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(routes) != 1 || (routes[0].Dst != nil && !routes[0].Dst.IP.Equal(net.IPv4zero)) {
+		t.Fatalf("routes = %+v, want one default route", routes)
+	}
+
+	m.Close()
+
+	if _, err := netlink.LinkByName(iface); err == nil {
+		t.Fatal("interface still exists after Close")
+	}
+	rules, err = netlink.RuleList(netlink.FAMILY_V4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rules {
+		if r.Table == table && r.Priority == priority && r.OifName == iface {
+			t.Fatal("rule still exists after Close")
+		}
+	}
+}
+
+// TestInstallRoute checks the policy route/rule part against a veth
+// interface, which does not require WireGuard.
+func TestInstallRoute(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+	const (
+		name     = "sgveth0"
+		table    = 60124
+		priority = 20001
+	)
+	link := makeVeth(t, name, "sgveth1")
+
+	if err := installRoute(link, name, config.TunnelRoute{Table: table, RulePriority: priority}); err != nil {
+		if errors.Is(err, unix.EOPNOTSUPP) || strings.Contains(err.Error(), "operation not supported") {
+			t.Skipf("kernel does not support policy routing: %v", err)
+		}
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		rules, _ := netlink.RuleList(netlink.FAMILY_V4)
+		for i := range rules {
+			if rules[i].Table == table && rules[i].Priority == priority {
+				netlink.RuleDel(&rules[i])
+			}
+		}
+	})
+
+	routes, err := netlink.RouteListFiltered(netlink.FAMILY_V4,
+		&netlink.Route{Table: table, LinkIndex: link.Attrs().Index},
+		netlink.RT_FILTER_TABLE|netlink.RT_FILTER_OIF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(routes) != 1 || (routes[0].Dst != nil && !routes[0].Dst.IP.Equal(net.IPv4zero)) {
+		t.Fatalf("routes = %+v, want one default route", routes)
+	}
+
+	rules, err := netlink.RuleList(netlink.FAMILY_V4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range rules {
+		if r.Table == table && r.Priority == priority && r.OifName == name {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("rule %d/%d for %s not installed", table, priority, name)
+	}
+}
+
+// TestCloseDoesNotDeleteForeignLink makes sure a manager entry never deletes a
+// non-WireGuard interface.
+func TestCloseDoesNotDeleteForeignLink(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+	const name = "sgveth2"
+	makeVeth(t, name, "sgveth3")
+
+	m := &Manager{logger: discardLogger()}
+	m.tunnels = []tunnel{{name: name}}
+	m.Close()
+
+	if _, err := netlink.LinkByName(name); err != nil {
+		t.Fatalf("Close deleted a non-wireguard interface: %v", err)
+	}
+}
+
+func makeVeth(t *testing.T, name, peer string) netlink.Link {
+	t.Helper()
+	if link, err := netlink.LinkByName(name); err == nil {
+		netlink.LinkDel(link)
+	}
+	attrs := netlink.NewLinkAttrs()
+	attrs.Name = name
+	if err := netlink.LinkAdd(&netlink.Veth{LinkAttrs: attrs, PeerName: peer}); err != nil {
+		t.Skipf("veth unavailable: %v", err)
+	}
+	link, err := netlink.LinkByName(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { netlink.LinkDel(link) })
+	if err := netlink.LinkSetUp(link); err != nil {
+		t.Fatal(err)
+	}
+	return link
+}

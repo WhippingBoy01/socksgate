@@ -25,10 +25,21 @@ func mustConfig(t *testing.T, doc string) *config.Config {
 	return cfg
 }
 
+const secretKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
 const secretConfig = `
 admin:
   listen: 127.0.0.1:9090
   token: supertoken
+wireguard:
+  - interface: wg0
+    private_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    address: ["10.0.0.1/32"]
+    peers:
+      - public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        preshared_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        endpoint: 127.0.0.1:51820
+        allowed_ips: ["0.0.0.0/0"]
 upstreams:
   - name: a
     url: socks5://user:pass@proxy.example.com:1080
@@ -49,6 +60,10 @@ func TestRedactAndMergeSecrets(t *testing.T) {
 	if redacted.Upstreams[1].URL != orig.Upstreams[1].URL {
 		t.Fatalf("URL without password changed: %s", redacted.Upstreams[1].URL)
 	}
+	if redacted.WireGuard[0].PrivateKey != SecretPlaceholder ||
+		redacted.WireGuard[0].Peers[0].PresharedKey != SecretPlaceholder {
+		t.Fatalf("wireguard keys not redacted: %+v", redacted.WireGuard[0])
+	}
 
 	data, err := yaml.Marshal(redacted)
 	if err != nil {
@@ -64,6 +79,9 @@ func TestRedactAndMergeSecrets(t *testing.T) {
 	}
 	if merged.Admin.Token != "supertoken" {
 		t.Fatalf("merged token = %q", merged.Admin.Token)
+	}
+	if merged.WireGuard[0].PrivateKey != secretKey || merged.WireGuard[0].Peers[0].PresharedKey != secretKey {
+		t.Fatalf("wireguard secrets not restored: %+v", merged.WireGuard[0])
 	}
 }
 
@@ -90,12 +108,20 @@ log_level: debug
 admin: {listen: "127.0.0.1:9999"}
 sniff: {enabled: true, timeout: 50ms}
 relay: {idle_timeout: 5s}
+wireguard:
+  - interface: wg0
+    private_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    address: ["10.0.0.1/32"]
+    peers:
+      - public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        endpoint: 127.0.0.1:51820
+        allowed_ips: ["0.0.0.0/0"]
 upstreams:
   - name: a
     url: socks5://h:1
 `)
 	got := strings.Join(restartRequiredFields(base, changed), ",")
-	want := "log_level,sniff,relay.idle_timeout,admin"
+	want := "log_level,sniff,relay.idle_timeout,admin,wireguard"
 	if got != want {
 		t.Fatalf("restart fields = %q, want %q", got, want)
 	}

@@ -167,12 +167,50 @@ bin/socksgate -config config.yaml -check
 | Type        | Fields                    | Transport                                      |
 |-------------|---------------------------|------------------------------------------------|
 | `socks5`    | `url` (socks5://[user:pass@]host:port), optional `interface` | SOCKS5 CONNECT, domain passed to the provider; the connection to the provider is bound to `interface` when set |
-| `wireguard` | `interface`               | `SO_BINDTODEVICE` on an existing WG interface   |
+| `wireguard` | `interface`               | `SO_BINDTODEVICE` on a WG interface (managed here or externally) |
 
 WireGuard interfaces are managed outside socksgate (`wg-quick`,
 NetworkManager, ...). socksgate deliberately does not create interfaces or
 modify routes; it only pins its outgoing sockets to the interface, so the
 existing tunnel routing is used.
+
+### Managed WireGuard tunnels
+
+socksgate can create and own the WireGuard interfaces itself instead of
+relying on wg-quick:
+
+```yaml
+wireguard:
+  - interface: wg0
+    private_key: "<base64 private key>"
+    address: ["10.74.230.195/32"]
+    mtu: 1420
+    peers:
+      - public_key: "<base64 public key>"
+        endpoint: "relay.example.net:51820"
+        allowed_ips: ["0.0.0.0/0", "::/0"]
+        persistent_keepalive: 25
+    route: {table: 51820, rule_priority: 1000}
+```
+
+- Interfaces listed under `wireguard:` are **owned by socksgate**: created if
+  missing and deleted again on shutdown. Do not also manage them with
+  wg-quick.
+- `route` installs a default route in that table plus an `oif` rule, so only
+  sockets bound to the interface (socksgate's WG upstreams) use the tunnel.
+- If every tunnel is managed here, `wireguard-tools` is not needed – only
+  kernel WireGuard support.
+- Private and preshared keys are redacted in API responses
+  (`__SOCKSGATE_SECRET__`); submitting the placeholder restores the running
+  value.
+- Changes to the `wireguard` section require a restart, also when made
+  through the API.
+- Upstreams reference the tunnel by interface name:
+
+```yaml
+upstreams:
+  - {name: mullvad-dk, type: wireguard, interface: wg0}
+```
 
 ### Routing by source, destination, domain or port
 
@@ -551,6 +589,8 @@ No source code was copied from these projects. socksgate is built with:
 
 - [cilium/ebpf](https://github.com/cilium/ebpf) (MIT) – eBPF loading, maps and TCX.
 - [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) (BSD-3-Clause) – netlink and syscalls.
+- [vishvananda/netlink](https://github.com/vishvananda/netlink) (Apache-2.0) – link, route and rule management.
+- [wireguard/wgctrl](https://pkg.go.dev/golang.zx2c4.com/wireguard/wgctrl) (MIT) – WireGuard device configuration.
 - [gopkg.in/yaml.v3](https://pkg.go.dev/gopkg.in/yaml.v3) (MIT/Apache-2.0) – configuration parsing.
 - The Linux kernel's TC/eBPF and `/proc` interfaces.
 

@@ -41,6 +41,9 @@ All notable changes to this project are documented here. The format follows
 ## [0.3.0] - 2026-12-06
 
 ### Added
+- Managed WireGuard tunnels (`wireguard:` section): socksgate creates,
+  configures and deletes interfaces via netlink/wgctrl, with optional
+  per-interface policy routes and API secret redaction.
 - Routing rules that select upstream groups by client (src), destination
   (dst), sniffed domain, TCP port or DSCP value, with a fallback group.
 - Flows show the routing group and can be filtered by it.
