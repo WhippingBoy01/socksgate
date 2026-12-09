@@ -479,6 +479,7 @@
   </section>
 
   <section id="tab-flows" role="tabpanel" aria-labelledby="tab-btn-flows" hidden>
+    <div id="icon-legend" class="icon-legend"></div>
     <div class="toolbar">
       <label class="field">Source<input id="flow-src" placeholder="IP, IP:port or CIDR" size="18"></label>
       <label class="field">Destination<input id="flow-dst" placeholder="IP, IP:port or CIDR" size="18"></label>
@@ -703,6 +704,7 @@ async function refreshStatus() {
     state.upstreams = st.upstreams || [];
     renderUpstreamFilter(state.upstreams);
     renderGroupFilter(state.upstreams);
+    if (state.tab === 'flows' && state.flows.length) renderFlows();
     if (state.upstreams.length && !state.upstreams.some((u) => u.healthy)) {
       setLive('error', 'no healthy upstream');
     }
@@ -740,6 +742,45 @@ async function refreshFlows() {
     setBanner('');
   } catch (err) {
     setBanner(err.message);
+  }
+}
+
+function upstreamLabel(name) {
+  const wrap = document.createElement('span');
+  wrap.className = 'upstream-label';
+  const u = state.upstreams.find((x) => x.name === name);
+  if (u) {
+    for (const icon of upstreamIcons(u)) {
+      const el = document.createElement('span');
+      el.className = 'legend-icon';
+      el.innerHTML = PATH_ICONS[icon] || '';
+      wrap.append(el);
+    }
+  }
+  wrap.append(document.createTextNode(name || '-'));
+  return wrap;
+}
+
+function renderIconLegend() {
+  const el = $('icon-legend');
+  if (!el) return;
+  const entries = [
+    { icons: ['wireguard'], label: 'WireGuard' },
+    { icons: ['socks'], label: 'SOCKS5' },
+    { icons: ['wireguard', 'socks'], label: 'SOCKS5 via tunnel' },
+  ];
+  el.replaceChildren();
+  for (const entry of entries) {
+    const item = document.createElement('span');
+    item.className = 'item';
+    for (const icon of entry.icons) {
+      const iconEl = document.createElement('span');
+      iconEl.className = 'legend-icon';
+      iconEl.innerHTML = PATH_ICONS[icon] || '';
+      item.append(iconEl);
+    }
+    item.append(document.createTextNode(entry.label));
+    el.append(item);
   }
 }
 
@@ -781,7 +822,7 @@ function renderFlows() {
     const tr = document.createElement('tr');
     td(tr, f.client_ip + ':' + f.client_port, 'mono');
     td(tr, f.destination_ip + ':' + f.destination_port, 'mono');
-    td(tr, f.upstream || '-');
+    td(tr, upstreamLabel(f.upstream));
     td(tr, f.group || '-');
     td(tr, f.domain || '-');
     td(tr, f.dscp === undefined ? '-' : String(f.dscp), 'num');
@@ -1359,6 +1400,7 @@ if (window.ResizeObserver) {
   for (const id of ['chart-latency', 'chart-rate', 'chart-cpu', 'chart-mem', 'chart-udp']) ro.observe($(id));
 }
 
+renderIconLegend();
 refreshStatus();
 window.setInterval(() => {
   if (document.hidden) return;
