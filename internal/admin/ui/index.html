@@ -412,7 +412,7 @@
           <div id="legend-rate" class="legend"></div>
         </div>
         <div class="card chart-card">
-          <div class="chart-title"><span class="label">Process CPU</span><span class="unit">% of one core</span></div>
+          <div class="chart-title"><span class="label">Process CPU</span><span class="unit" id="cpu-unit">% of one core</span></div>
           <canvas id="chart-cpu" aria-label="Process CPU chart" role="img"></canvas>
           <div id="legend-cpu" class="legend"></div>
         </div>
@@ -604,6 +604,8 @@ const state = {
   upstreams: [],
   interface: '',
   strategy: '',
+  cpus: 1,
+  load1: 0,
   path: new Map(),
   pathSig: '',
   flows: [],
@@ -748,6 +750,9 @@ async function refreshStatus() {
 
     state.interface = st.interface || '';
     state.strategy = st.strategy || '';
+    state.cpus = Number(pr.cpus) || 1;
+    state.load1 = Number(pr.load1) || 0;
+    $('cpu-unit').textContent = '% of 1 core · ' + state.cpus + ' cores';
     state.upstreams = st.upstreams || [];
     renderUpstreamFilter(state.upstreams);
     renderGroupFilter(state.upstreams);
@@ -1196,7 +1201,8 @@ function refreshGraphs() {
   drawChart($('chart-cpu'), cpu);
   drawChart($('chart-mem'), mem);
   drawChart($('chart-udp'), udp);
-  renderLegend('legend-cpu', cpu, (v) => fmtNum(v) + ' %');
+  renderLegend('legend-cpu', cpu, (v) => fmtNum(v) + ' % · ' + (v / 100).toFixed(1) +
+    ' / ' + state.cpus + ' cores · load ' + fmtNum(state.load1));
   renderLegend('legend-mem', mem, (v) => fmtNum(v) + ' MiB');
   renderLegend('legend-udp', udp, (v) => fmtNum(v) + ' pkt/s');
 }
