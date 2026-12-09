@@ -194,6 +194,7 @@ read-only access to status, upstreams, flows, monitor and metrics.</p>
   <li><code>log_level: debug</code> logs every intercepted connection: client, destination, sniffed target, upstream, bytes and duration.</li>
   <li><code>SIGUSR1</code> dumps eBPF counters and up to 256 active flows (client → destination, upstream, group, DSCP, age).</li>
   <li>The web UI shows per-upstream paths, latency/throughput graphs, bypassed traffic (direct card) and live process metrics.</li>
+  <li>The Flows page lists sampled UDP events (source, destination, port, passed/blocked, DNS question name). Passed UDP is sampled 1:64; blocked UDP is always recorded.</li>
 </ul>
 
 <h2 id="troubleshooting">Troubleshooting</h2>

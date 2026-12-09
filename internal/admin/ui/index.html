@@ -531,6 +531,23 @@
         <tbody id="flows-body"></tbody>
       </table>
     </div>
+
+    <div class="section">
+      <div class="section-head">
+        <h2>Recent UDP</h2>
+        <span class="hint">sampled – blocked packets are always recorded</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only">Recent sampled UDP traffic</caption>
+          <thead><tr>
+            <th class="num">Age</th><th>Action</th><th>Source</th><th>Destination</th>
+            <th class="num">Port</th><th>Domain</th><th class="num">Bytes</th>
+          </tr></thead>
+          <tbody id="udp-body"></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
   <section id="tab-config" role="tabpanel" aria-labelledby="tab-btn-config" hidden>
@@ -769,8 +786,37 @@ async function refreshFlows() {
     $('flow-meta').textContent = state.flows.length + ' flow(s)' + (res.truncated ? ' · truncated' : '');
     renderFlows();
     setBanner('');
+    refreshUDPEvents();
   } catch (err) {
     setBanner(err.message);
+  }
+}
+
+async function refreshUDPEvents() {
+  try {
+    const events = await api('/api/v1/udp-events?limit=50');
+    const tb = $('udp-body');
+    tb.replaceChildren();
+    if (!events.length) {
+      tb.appendChild(emptyRow(7, 'No sampled UDP traffic'));
+      return;
+    }
+    for (const e of events) {
+      const tr = document.createElement('tr');
+      td(tr, fmtDur(e.age_seconds), 'num');
+      const action = document.createElement('span');
+      action.className = 'badge ' + (e.action === 'blocked' ? 'bad' : 'idle');
+      action.textContent = e.action;
+      td(tr, action);
+      td(tr, e.source_ip + ':' + e.source_port, 'mono');
+      td(tr, e.destination_ip, 'mono');
+      td(tr, String(e.destination_port), 'num mono');
+      td(tr, e.domain || '-', e.domain ? '' : 'muted');
+      td(tr, fmtBytes(e.bytes), 'num mono');
+      tb.appendChild(tr);
+    }
+  } catch (err) {
+    // The flows fetch already reports connectivity errors.
   }
 }
 

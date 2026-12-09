@@ -128,6 +128,11 @@ func (r *Runtime) Upstreams() []upstream.Snapshot {
 	return r.Pool().Snapshots()
 }
 
+// UDPEvents returns recent sampled UDP events.
+func (r *Runtime) UDPEvents(limit int) []redirect.UDPEvent {
+	return r.redirector.UDPEvents(limit)
+}
+
 // Flows returns the active redirect flows matching filter.
 func (r *Runtime) Flows(limit int, filter redirect.FlowFilter) ([]redirect.Flow, bool, error) {
 	return r.redirector.Flows(limit, filter)

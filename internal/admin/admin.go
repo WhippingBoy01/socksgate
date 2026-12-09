@@ -37,6 +37,7 @@ type Runtime interface {
 	Status() Status
 	Upstreams() []upstream.Snapshot
 	Flows(limit int, filter redirect.FlowFilter) ([]redirect.Flow, bool, error)
+	UDPEvents(limit int) []redirect.UDPEvent
 	Ready() bool
 	ConfigDocument() (ConfigDocument, error)
 	ValidateConfig(yaml []byte) error
@@ -142,6 +143,7 @@ func New(deps Deps) *Server {
 	s.mux.HandleFunc("/api/v1/upstreams", s.authRead(s.handleUpstreams))
 	s.mux.HandleFunc("/api/v1/upstreams/test", s.auth(s.handleTestUpstream))
 	s.mux.HandleFunc("/api/v1/flows", s.authRead(s.handleFlows))
+	s.mux.HandleFunc("/api/v1/udp-events", s.authRead(s.handleUDPEvents))
 	s.mux.HandleFunc("/api/v1/monitor", s.authRead(s.handleMonitor))
 	s.mux.HandleFunc("/api/v1/config", s.auth(s.handleConfig))
 	s.mux.HandleFunc("/api/v1/config/validate", s.auth(s.handleValidateConfig))
@@ -300,6 +302,16 @@ func (s *Server) handleMonitor(w http.ResponseWriter, _ *http.Request) {
 		Process: st.Process,
 		EBPF:    st.EBPF,
 	})
+}
+
+func (s *Server) handleUDPEvents(w http.ResponseWriter, r *http.Request) {
+	limit := 50
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 256 {
+			limit = n
+		}
+	}
+	writeJSON(w, s.deps.Runtime.UDPEvents(limit))
 }
 
 type flowsResponse struct {

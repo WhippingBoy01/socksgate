@@ -42,6 +42,16 @@ func (f *fakeRuntime) ValidateConfig(yaml []byte) error {
 	}
 	return nil
 }
+func (f *fakeRuntime) UDPEvents(int) []redirect.UDPEvent {
+	return []redirect.UDPEvent{{
+		SourceIP:        []byte{192, 0, 2, 9},
+		SourcePort:      5555,
+		DestinationIP:   []byte{8, 8, 8, 8},
+		DestinationPort: 53,
+		Action:          "passed",
+		Domain:          "example.com",
+	}}
+}
 func (f *fakeRuntime) TestUpstream(name string) error {
 	f.testedName = name
 	return f.testErr
@@ -345,5 +355,13 @@ func TestTestUpstream(t *testing.T) {
 	w = do(t, h, "POST", "/api/v1/upstreams/test", `{}`, "")
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("code = %d, want 400 for a missing name", w.Code)
+	}
+}
+
+func TestUDPEvents(t *testing.T) {
+	h := New(Deps{Runtime: newFake()}).Handler()
+	w := do(t, h, "GET", "/api/v1/udp-events?limit=5", "", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "example.com") {
+		t.Fatalf("code = %d, body = %s", w.Code, w.Body.String())
 	}
 }

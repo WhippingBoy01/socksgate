@@ -128,6 +128,25 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/MonitorStatus'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/udp-events:
+    get:
+      summary: Recent sampled UDP packets
+      description: |
+        Blocked UDP packets are always recorded; passed packets are sampled.
+        DNS payloads include the question name.
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, default: 50, minimum: 1, maximum: 256}
+      responses:
+        '200':
+          description: UDP events, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/UDPEvent'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
   /api/v1/config:
     get:
       summary: Current configuration as YAML (secrets redacted)
@@ -283,6 +302,17 @@ components:
         rejected: {type: integer}
         client_to_upstream_bytes: {type: integer}
         upstream_to_client_bytes: {type: integer}
+    UDPEvent:
+      type: object
+      properties:
+        source_ip: {type: string}
+        source_port: {type: integer}
+        destination_ip: {type: string}
+        destination_port: {type: integer}
+        bytes: {type: integer}
+        action: {type: string, enum: [blocked, passed, unknown]}
+        domain: {type: string, description: DNS question name when available}
+        age_seconds: {type: number}
     ProcessStats:
       type: object
       properties:

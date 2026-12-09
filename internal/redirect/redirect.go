@@ -17,9 +17,11 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/cilium/ebpf"
 	"github.com/cilium/ebpf/link"
+	"github.com/cilium/ebpf/ringbuf"
 	"github.com/cilium/ebpf/rlimit"
 	"golang.org/x/sys/unix"
 )
@@ -28,11 +30,12 @@ import (
 var objectELF []byte
 
 const (
-	mapFlow     = "flow_map"
-	mapConfig   = "cfg_map"
-	mapLocalIP  = "local_ip_map"
-	mapUDPBlock = "udp_block_map"
-	mapStats    = "stats_map"
+	mapFlow      = "flow_map"
+	mapConfig    = "cfg_map"
+	mapLocalIP   = "local_ip_map"
+	mapUDPBlock  = "udp_block_map"
+	mapUDPEvents = "udp_events"
+	mapStats     = "stats_map"
 
 	progIngress = "tc_ingress"
 	progEgress  = "tc_egress"
@@ -54,6 +57,12 @@ const (
 	groupLen    = 32
 	// dscpOffset locates the IPv4 DSCP byte in flow_value.
 	dscpOffset = 6
+
+	// struct udp_event layout in tc_redirect.c.
+	udpEventSize          = 88
+	udpEventPayloadOffset = 24
+	udpEventPayloadLen    = 64
+	udpEventMax           = 256
 
 	statIngress         = 0
 	statRedirected      = 1
@@ -106,6 +115,28 @@ type Redirector struct {
 	egress  link.Link
 	flow    *ebpf.Map
 	stats   *ebpf.Map
+
+	udpReader *ringbuf.Reader
+	udpDone   chan struct{}
+	eventsMu  sync.Mutex
+	events    []udpSample
+}
+
+// UDPEvent is a sampled UDP packet seen on the intercept interface.
+type UDPEvent struct {
+	SourceIP        net.IP  `json:"source_ip"`
+	SourcePort      uint16  `json:"source_port"`
+	DestinationIP   net.IP  `json:"destination_ip"`
+	DestinationPort uint16  `json:"destination_port"`
+	Bytes           uint16  `json:"bytes"`
+	Action          string  `json:"action"`
+	Domain          string  `json:"domain,omitempty"`
+	AgeSeconds      float64 `json:"age_seconds"`
+}
+
+type udpSample struct {
+	ts uint64
+	ev UDPEvent
 }
 
 // Attach loads the eBPF object, populates its configuration maps and attaches
@@ -158,6 +189,17 @@ func Attach(cfg Config) (*Redirector, error) {
 		return nil, err
 	}
 
+	udpReader, err := ringbuf.NewReader(coll.Maps[mapUDPEvents])
+	if err != nil {
+		return nil, fmt.Errorf("open UDP event ring buffer: %w", err)
+	}
+	closeReader := true
+	defer func() {
+		if closeReader {
+			udpReader.Close()
+		}
+	}()
+
 	ingressProg := coll.Programs[progIngress]
 	egressProg := coll.Programs[progEgress]
 	if ingressProg == nil || egressProg == nil {
@@ -186,13 +228,113 @@ func Attach(cfg Config) (*Redirector, error) {
 	}
 
 	closeColl = false
-	return &Redirector{
-		coll:    coll,
-		ingress: ingress,
-		egress:  egress,
-		flow:    coll.Maps[mapFlow],
-		stats:   coll.Maps[mapStats],
-	}, nil
+	closeReader = false
+	r := &Redirector{
+		coll:      coll,
+		ingress:   ingress,
+		egress:    egress,
+		flow:      coll.Maps[mapFlow],
+		stats:     coll.Maps[mapStats],
+		udpReader: udpReader,
+		udpDone:   make(chan struct{}),
+	}
+	go r.readUDPEvents()
+	return r, nil
+}
+
+func (r *Redirector) readUDPEvents() {
+	defer close(r.udpDone)
+	for {
+		record, err := r.udpReader.Read()
+		if err != nil {
+			return
+		}
+		ev, ts := parseUDPEvent(record.RawSample)
+		if ev == nil {
+			continue
+		}
+		r.eventsMu.Lock()
+		r.events = append(r.events, udpSample{ts: ts, ev: *ev})
+		if len(r.events) > udpEventMax {
+			r.events = r.events[len(r.events)-udpEventMax:]
+		}
+		r.eventsMu.Unlock()
+	}
+}
+
+// UDPEvents returns the most recent sampled UDP events, newest first.
+func (r *Redirector) UDPEvents(limit int) []UDPEvent {
+	if limit <= 0 {
+		limit = 50
+	}
+	now := monotonicNow()
+
+	r.eventsMu.Lock()
+	defer r.eventsMu.Unlock()
+	n := len(r.events)
+	if limit > n {
+		limit = n
+	}
+	out := make([]UDPEvent, 0, limit)
+	for i := n - 1; i >= n-limit; i-- {
+		sample := r.events[i]
+		ev := sample.ev
+		if now > sample.ts {
+			ev.AgeSeconds = float64(now-sample.ts) / 1e9
+		}
+		out = append(out, ev)
+	}
+	return out
+}
+
+func parseUDPEvent(raw []byte) (*UDPEvent, uint64) {
+	if len(raw) < udpEventSize {
+		return nil, 0
+	}
+	ev := &UDPEvent{
+		SourceIP:        net.IPv4(raw[8], raw[9], raw[10], raw[11]),
+		DestinationIP:   net.IPv4(raw[12], raw[13], raw[14], raw[15]),
+		SourcePort:      binary.BigEndian.Uint16(raw[16:18]),
+		DestinationPort: binary.BigEndian.Uint16(raw[18:20]),
+		Bytes:           binary.BigEndian.Uint16(raw[20:22]),
+	}
+	switch raw[22] {
+	case 0:
+		ev.Action = "blocked"
+	case 1:
+		ev.Action = "passed"
+	default:
+		ev.Action = "unknown"
+	}
+	if ev.DestinationPort == 53 || ev.SourcePort == 53 {
+		ev.Domain = dnsQuestionName(raw[udpEventPayloadOffset : udpEventPayloadOffset+udpEventPayloadLen])
+	}
+	return ev, binary.NativeEndian.Uint64(raw[0:8])
+}
+
+// dnsQuestionName extracts the first question name from a DNS message. It
+// only accepts uncompressed labels, which is what questions use.
+func dnsQuestionName(msg []byte) string {
+	if len(msg) < 12 || binary.BigEndian.Uint16(msg[4:6]) == 0 {
+		return ""
+	}
+	var labels []string
+	for i := 12; i < len(msg); {
+		l := int(msg[i])
+		i++
+		if l == 0 {
+			return strings.Join(labels, ".")
+		}
+		if l&0xc0 != 0 || l > 63 || i+l > len(msg) {
+			return ""
+		}
+		labels = append(labels, string(msg[i:i+l]))
+		i += l
+		if len(labels) > 16 {
+			return ""
+		}
+	}
+	return ""
 }
 
 func configureMaps(coll *ebpf.Collection, cfg Config, ip4 net.IP) error {
@@ -478,14 +620,24 @@ func (r *Redirector) Stats() (Stats, error) {
 // Close detaches the programs and releases all eBPF resources.
 func (r *Redirector) Close() error {
 	var errs []error
+	if r.udpReader != nil {
+		if err := r.udpReader.Close(); err != nil {
+			errs = append(errs, err)
+		}
+		<-r.udpDone
+		r.udpReader = nil
+	}
 	if r.egress != nil {
 		errs = append(errs, r.egress.Close())
+		r.egress = nil
 	}
 	if r.ingress != nil {
 		errs = append(errs, r.ingress.Close())
+		r.ingress = nil
 	}
 	if r.coll != nil {
 		r.coll.Close()
+		r.coll = nil
 	}
 	return errors.Join(errs...)
 }

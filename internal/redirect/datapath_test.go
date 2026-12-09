@@ -9,8 +9,10 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cilium/ebpf"
+	"github.com/cilium/ebpf/ringbuf"
 	"github.com/cilium/ebpf/rlimit"
 )
 
@@ -184,6 +186,22 @@ func TestTCDataPath(t *testing.T) {
 	}
 	if st.UDPDropped != 1 {
 		t.Errorf("UDP dropped counter = %d, want 1", st.UDPDropped)
+	}
+
+	// The blocked packet must also produce a ring buffer event.
+	rb, err := ringbuf.NewReader(coll.Maps[mapUDPEvents])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rb.Close()
+	rb.SetDeadline(time.Now().Add(2 * time.Second))
+	record, err := rb.Read()
+	if err != nil {
+		t.Fatalf("read UDP event: %v", err)
+	}
+	ev, _ := parseUDPEvent(record.RawSample)
+	if ev == nil || ev.Action != "blocked" || ev.DestinationPort != 443 || ev.SourcePort != 4444 {
+		t.Fatalf("UDP event = %+v", ev)
 	}
 	if st.UDPPassedBytes != 42 {
 		t.Errorf("UDP passed bytes = %d, want 42", st.UDPPassedBytes)

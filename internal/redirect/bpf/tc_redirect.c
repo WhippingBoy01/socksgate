@@ -63,6 +63,19 @@ struct flow_value {
 	__u8 group[32];
 };
 
+// Sampled UDP packet, exported through a ring buffer.
+struct udp_event {
+	__u64 ts;
+	__u32 saddr;
+	__u32 daddr;
+	__u16 sport;
+	__u16 dport;
+	__u16 len;
+	__u8 action; // 0 = blocked, 1 = passed
+	__u8 pad;
+	__u8 payload[64]; // UDP payload sample (DNS questions)
+};
+
 struct redirect_config {
 	__u32 intercept_ip;   // network byte order
 	__u16 intercept_port; // network byte order
@@ -103,6 +116,20 @@ struct {
 	__type(value, __u8);
 } local_ip_map SEC(".maps");
 
+// Sample counter for UDP events (per CPU).
+struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u64);
+} udp_sample_map SEC(".maps");
+
+// Sampled UDP events for userspace.
+struct {
+	__uint(type, BPF_MAP_TYPE_RINGBUF);
+	__uint(max_entries, 1 << 18);
+} udp_events SEC(".maps");
+
 // Destination ports of forwarded UDP packets to drop. Port 0 means "all".
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
@@ -136,6 +163,10 @@ static long (*bpf_l4_csum_replace)(struct __sk_buff *skb, __u32 offset,
 				  __u64 from, __u64 to, __u64 flags) =
 	(void *)BPF_FUNC_l4_csum_replace;
 static __u64 (*bpf_ktime_get_ns)(void) = (void *)BPF_FUNC_ktime_get_ns;
+static long (*bpf_ringbuf_output)(void *ringbuf, void *data, __u64 size, __u64 flags) =
+	(void *)BPF_FUNC_ringbuf_output;
+static long (*bpf_skb_load_bytes)(struct __sk_buff *skb, __u32 offset, void *to, __u32 len) =
+	(void *)BPF_FUNC_skb_load_bytes;
 
 static __always_inline void stat_add(__u32 idx, __u64 n)
 {
@@ -193,6 +224,40 @@ static __always_inline int parse_tcp(struct __sk_buff *skb, struct packet *p)
 	return 0;
 }
 
+// emit_udp records a UDP event. Blocked packets are always recorded; passed
+// packets are sampled 1:64 so bulk UDP stays cheap.
+static __always_inline void emit_udp(struct __sk_buff *skb, struct packet *p, __u8 action)
+{
+	__u32 zero = 0;
+	__u64 *counter = bpf_map_lookup_elem(&udp_sample_map, &zero);
+	struct udp_event ev = {};
+	struct udphdr *udp;
+	void *data_end = (void *)(long)skb->data_end;
+
+	if (!counter)
+		return;
+	*counter += 1;
+	if (action && (*counter & 63))
+		return;
+
+	udp = (void *)(long)skb->data + p->l4_off;
+	if ((void *)(udp + 1) > data_end)
+		return;
+
+	ev.ts = bpf_ktime_get_ns();
+	ev.saddr = p->ip->saddr;
+	ev.daddr = p->ip->daddr;
+	ev.sport = udp->source;
+	ev.dport = udp->dest;
+	ev.len = skb->len;
+	ev.action = action;
+
+	if (ev.dport == bpf_htons(53) || ev.sport == bpf_htons(53))
+		bpf_skb_load_bytes(skb, p->l4_off + sizeof(struct udphdr), ev.payload, sizeof(ev.payload));
+
+	bpf_ringbuf_output(&udp_events, &ev, sizeof(ev), 0);
+}
+
 // Drops forwarded UDP to configured ports (e.g. 443 to force QUIC onto TCP).
 // Traffic addressed to this host is never touched.
 static __always_inline int handle_udp(struct __sk_buff *skb, struct packet *p)
@@ -214,9 +279,11 @@ static __always_inline int handle_udp(struct __sk_buff *skb, struct packet *p)
 	    bpf_map_lookup_elem(&udp_block_map, &any)) {
 		stat_inc(STAT_UDP_DROPPED);
 		stat_add(STAT_UDP_DROPPED_BYTES, skb->len);
+		emit_udp(skb, p, 0);
 		return TC_ACT_SHOT;
 	}
 	stat_add(STAT_UDP_PASSED_BYTES, skb->len);
+	emit_udp(skb, p, 1);
 	return TC_ACT_OK;
 }
 
