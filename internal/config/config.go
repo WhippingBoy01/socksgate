@@ -57,11 +57,11 @@ type Config struct {
 	Admin    AdminConfig `yaml:"admin"`
 	// BlockUDPPorts drops forwarded UDP to these destination ports on the
 	// intercept interface (e.g. 443 to force QUIC onto TCP). Port 0 = all.
-	BlockUDPPorts []uint16 `yaml:"block_udp_ports"`
+	BlockUDPPorts []uint16 `yaml:"block_udp_ports,omitempty"`
 	// Routing selects upstream groups by source, destination, domain or port.
-	Routing []RouteConfig `yaml:"routing"`
+	Routing []RouteConfig `yaml:"routing,omitempty"`
 	// WireGuard tunnels managed by socksgate (created and deleted by it).
-	WireGuard []WireGuardConfig `yaml:"wireguard"`
+	WireGuard []WireGuardConfig `yaml:"wireguard,omitempty"`
 	// RoutingFallbackGroup is used when a matched group has no usable
 	// upstream. Empty means "all upstreams".
 	RoutingFallbackGroup string           `yaml:"routing_fallback_group"`
@@ -83,7 +83,7 @@ type AdminConfig struct {
 	// and Prometheus metrics). It requires Token to be set.
 	ReadonlyToken string `yaml:"readonly_token"`
 	// GUI controls whether the web UI is served at /. It defaults to true.
-	GUI *bool `yaml:"gui"`
+	GUI *bool `yaml:"gui,omitempty"`
 }
 
 // GUIEnabled reports whether the web UI should be served.
@@ -129,42 +129,52 @@ type WireGuardConfig struct {
 	Name string `yaml:"name"`
 	// Interface is the Linux interface name (max 15 characters). It defaults
 	// to Name.
-	Interface string `yaml:"interface"`
+	Interface string `yaml:"interface,omitempty"`
 	// PrivateKey is a base64 WireGuard private key.
 	PrivateKey string `yaml:"private_key"`
 	// Address is one or more CIDR addresses, at least one IPv4.
 	Address []string `yaml:"address"`
 	// MTU defaults to DefaultWireGuardMTU (1420).
-	MTU int `yaml:"mtu"`
+	MTU int `yaml:"mtu,omitempty"`
 	// ListenPort is the local UDP port (0 = kernel-chosen).
-	ListenPort int `yaml:"listen_port"`
+	ListenPort int `yaml:"listen_port,omitempty"`
 	// Peers are the remote WireGuard endpoints.
 	Peers []WireGuardPeer `yaml:"peers"`
 	// Route installs a policy route for this interface. It is enabled by
 	// default; table and rule priority are allocated automatically when 0.
-	Route *TunnelRoute `yaml:"route"`
+	Route *TunnelRoute `yaml:"route,omitempty"`
+}
+
+// MarshalYAML hides the interface name when it is just the tunnel name.
+func (w WireGuardConfig) MarshalYAML() (any, error) {
+	type plain WireGuardConfig
+	out := plain(w)
+	if out.Interface == out.Name {
+		out.Interface = ""
+	}
+	return out, nil
 }
 
 // WireGuardPeer is one WireGuard peer.
 type WireGuardPeer struct {
 	PublicKey    string   `yaml:"public_key"`
-	PresharedKey string   `yaml:"preshared_key"`
+	PresharedKey string   `yaml:"preshared_key,omitempty"`
 	Endpoint     string   `yaml:"endpoint"`
 	AllowedIPs   []string `yaml:"allowed_ips"`
 	// PersistentKeepalive defaults to DefaultPersistentKeepalive; set 0 to
 	// disable it.
-	PersistentKeepalive *int `yaml:"persistent_keepalive"`
+	PersistentKeepalive *int `yaml:"persistent_keepalive,omitempty"`
 }
 
 // TunnelRoute installs a default route in a dedicated table plus an oif rule,
 // so only sockets bound to the interface use the tunnel.
 type TunnelRoute struct {
 	// Enabled defaults to true.
-	Enabled *bool `yaml:"enabled"`
+	Enabled *bool `yaml:"enabled,omitempty"`
 	// Table defaults to an automatically allocated table.
-	Table int `yaml:"table"`
+	Table int `yaml:"table,omitempty"`
 	// RulePriority defaults to an automatically allocated priority.
-	RulePriority int `yaml:"rule_priority"`
+	RulePriority int `yaml:"rule_priority,omitempty"`
 }
 
 // IsEnabled reports whether the policy route should be installed.
@@ -183,15 +193,15 @@ func (p WireGuardPeer) Keepalive() int {
 // matching rule wins.
 type RouteConfig struct {
 	// Src matches the client address (IP or CIDR).
-	Src []string `yaml:"src"`
+	Src []string `yaml:"src,omitempty"`
 	// Dst matches the original destination (IP or CIDR).
-	Dst []string `yaml:"dst"`
+	Dst []string `yaml:"dst,omitempty"`
 	// Domains matches the sniffed host name by label suffix.
-	Domains []string `yaml:"domains"`
+	Domains []string `yaml:"domains,omitempty"`
 	// Ports matches the destination TCP port.
-	Ports []uint16 `yaml:"ports"`
+	Ports []uint16 `yaml:"ports,omitempty"`
 	// DSCP matches the IPv4 DSCP value (0-63), e.g. set by a firewall.
-	DSCP []uint8 `yaml:"dscp"`
+	DSCP []uint8 `yaml:"dscp,omitempty"`
 	// Group is the upstream group to use.
 	Group string `yaml:"group"`
 }

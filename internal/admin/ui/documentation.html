@@ -64,6 +64,7 @@ nftables or policy routing.</p>
   <li><a href="#routing">Routing</a></li>
   <li><a href="#upstreams">Upstreams</a></li>
   <li><a href="#wireguard">WireGuard</a></li>
+  <li><a href="#health">Health checks</a></li>
   <li><a href="#api">API</a></li>
   <li><a href="#debug">Debugging</a></li>
   <li><a href="#troubleshooting">Troubleshooting</a></li>
@@ -170,6 +171,37 @@ on shutdown – do not also manage them with wg-quick.</p>
 <p><code>persistent_keepalive</code> defaults to 25 seconds (0 disables). The policy route
 is enabled by default: socksgate installs a default route in its own table plus an
 <code>oif</code> rule, so only sockets bound to the interface use the tunnel.</p>
+
+<h2 id="health">Health checks</h2>
+<p>Every upstream is probed independently. The result feeds upstream selection,
+the <code>healthy</code>/<code>unhealthy</code> badge and <code>/readyz</code>.</p>
+<table>
+  <tr><th>Setting</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>interval</code></td><td>15s</td><td>Time between probes.</td></tr>
+  <tr><td><code>timeout</code></td><td>5s</td><td>Per-probe timeout.</td></tr>
+  <tr><td><code>probe</code></td><td>tcp</td><td><code>tcp</code> connects to the SOCKS port, <code>socks5</code> completes method negotiation, <code>connect</code> performs a full CONNECT to <code>target</code>.</td></tr>
+  <tr><td><code>target</code></td><td>9.9.9.9:443</td><td>Destination for the <code>connect</code> probe. WireGuard upstreams always dial the target through the tunnel.</td></tr>
+  <tr><td><code>fail_threshold</code></td><td>3</td><td>Consecutive failures before an upstream is marked unhealthy.</td></tr>
+  <tr><td><code>success_threshold</code></td><td>2</td><td>Consecutive successes before it is healthy again.</td></tr>
+</table>
+<p>Probe latency is smoothed into an EWMA, shown in the UI and used by the
+<code>least_latency</code> strategy. A failed data connection also puts the
+upstream into a short cooldown. Unhealthy upstreams are skipped; when every
+upstream is unhealthy, connections fail unless <code>allow_unhealthy: true</code>.
+<code>/readyz</code> returns 503 while no upstream is healthy.</p>
+<pre><code>health:
+  interval: 15s
+  timeout: 5s
+  probe: connect
+  target: 9.9.9.9:443
+  fail_threshold: 3
+  success_threshold: 2
+
+upstreams:
+  - name: residential
+    url: socks5://user:pass@provider:1080
+    health:
+      interval: 30s      # per-upstream override</code></pre>
 
 <h2 id="api">API and web UI</h2>
 <p>Enable it with <code>admin.listen</code>. When <code>admin.token</code> is set, send
