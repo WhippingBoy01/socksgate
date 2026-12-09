@@ -557,6 +557,7 @@ const state = {
   tab: 'overview',
   upstreams: [],
   interface: '',
+  strategy: '',
   path: new Map(),
   pathSig: '',
   flows: [],
@@ -698,6 +699,7 @@ async function refreshStatus() {
     $('v-goroutines').textContent = intFmt.format(pr.goroutines || 0) + ' goroutines';
 
     state.interface = st.interface || '';
+    state.strategy = st.strategy || '';
     state.upstreams = st.upstreams || [];
     renderUpstreamFilter(state.upstreams);
     renderGroupFilter(state.upstreams);
@@ -1160,9 +1162,11 @@ function ensurePathCards(list) {
     badge.className = 'badge idle';
     const group = document.createElement('span');
     group.className = 'badge idle';
+    const tune = document.createElement('span');
+    tune.className = 'badge idle';
     const stats = document.createElement('span');
     stats.className = 'path-stats mono muted';
-    head.append(name, badge, group, stats);
+    head.append(name, badge, group, tune, stats);
 
     const track = document.createElement('div');
     track.className = 'path-track';
@@ -1205,7 +1209,7 @@ function ensurePathCards(list) {
     card.append(head, track, errEl);
     container.append(card);
 
-    state.path.set(u.name, { badge, group, stats, dot, nodes, links, err: errEl, last: null });
+    state.path.set(u.name, { badge, group, tune, stats, dot, nodes, links, err: errEl, last: null });
   }
 }
 
@@ -1214,7 +1218,11 @@ function refreshPath(animate) {
   const list = state.upstreams;
   ensurePathCards(list);
   const hint = $('upstreams-hint');
-  if (hint) hint.textContent = list.filter((u) => u.healthy).length + ' of ' + list.length + ' healthy';
+  if (hint) {
+    const healthy = list.filter((u) => u.healthy).length;
+    hint.textContent = (state.strategy ? 'strategy: ' + state.strategy + ' · ' : '') +
+      healthy + ' of ' + list.length + ' healthy';
+  }
 
   for (const u of list) {
     const p = state.path.get(u.name);
@@ -1228,6 +1236,7 @@ function refreshPath(animate) {
     } else {
       p.group.style.display = 'none';
     }
+    p.tune.textContent = 'w ' + (u.weight || 0) + ' · p ' + (u.priority || 0);
     p.stats.textContent = 'rtt ' + fmtNum(Number(u.latency_ms) || 0) + ' ms · dial ' +
       fmtNum(Number(u.dial_latency_ms) || 0) + ' ms · ↑' + fmtBytes(u.bytes_up || 0) +
       ' ↓' + fmtBytes(u.bytes_down || 0) + ' · ' + intFmt.format(u.dials || 0) + ' dials';

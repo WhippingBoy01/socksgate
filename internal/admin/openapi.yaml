@@ -221,6 +221,7 @@ components:
       properties:
         version: {type: string}
         uptime_seconds: {type: number}
+        strategy: {type: string, description: Active upstream selection strategy}
         interface: {type: string}
         peer_endpoint: {type: string, description: WireGuard peer endpoint}
         intercept_addr: {type: string}
@@ -268,6 +269,7 @@ components:
         ready: {type: boolean, description: At least one upstream is healthy}
         version: {type: string}
         uptime_seconds: {type: number}
+        strategy: {type: string, description: Active upstream selection strategy}
         upstreams: {$ref: '#/components/schemas/UpstreamSummary'}
         socks: {$ref: '#/components/schemas/SocksMetrics'}
         process: {$ref: '#/components/schemas/ProcessStats'}

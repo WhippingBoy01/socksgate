@@ -45,6 +45,7 @@ type Runtime interface {
 type Status struct {
 	Version       string              `json:"version"`
 	UptimeSeconds float64             `json:"uptime_seconds"`
+	Strategy      string              `json:"strategy,omitempty"`
 	Interface     string              `json:"interface,omitempty"`
 	InterceptAddr string              `json:"intercept_addr,omitempty"`
 	Upstreams     []upstream.Snapshot `json:"upstreams"`

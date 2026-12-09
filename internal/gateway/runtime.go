@@ -137,11 +137,13 @@ func (r *Runtime) Flows(limit int, filter redirect.FlowFilter) ([]redirect.Flow,
 func (r *Runtime) Status() admin.Status {
 	r.mu.Lock()
 	pool := r.pool
+	strategy := r.cfg.Selection.Strategy
 	r.mu.Unlock()
 
 	st := admin.Status{
 		Version:       r.version,
 		UptimeSeconds: time.Since(r.started).Seconds(),
+		Strategy:      strategy,
 		Interface:     r.iface,
 		InterceptAddr: r.interceptAddr,
 		Upstreams:     pool.Snapshots(),
