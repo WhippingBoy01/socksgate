@@ -1229,14 +1229,14 @@ function refreshPath(animate) {
     if (!p) continue;
 
     p.badge.className = 'badge ' + (u.healthy ? 'ok' : 'bad');
-    p.badge.textContent = u.healthy ? 'healthy' : 'down';
+    p.badge.textContent = u.healthy ? 'healthy' : 'unhealthy';
     if (u.group) {
       p.group.style.display = '';
       p.group.textContent = u.group;
     } else {
       p.group.style.display = 'none';
     }
-    p.tune.textContent = 'w ' + (u.weight || 0) + ' · p ' + (u.priority || 0);
+    p.tune.textContent = 'weight ' + (u.weight || 0) + ' · priority ' + (u.priority || 0);
     p.stats.textContent = 'rtt ' + fmtNum(Number(u.latency_ms) || 0) + ' ms · dial ' +
       fmtNum(Number(u.dial_latency_ms) || 0) + ' ms · ↑' + fmtBytes(u.bytes_up || 0) +
       ' ↓' + fmtBytes(u.bytes_down || 0) + ' · ' + intFmt.format(u.dials || 0) + ' dials';
