@@ -94,7 +94,7 @@ the intercept address, so they are not redirected either.
 - Root or `CAP_BPF` + `CAP_NET_ADMIN` for the eBPF redirect.
 - `CAP_NET_RAW` for upstreams bound to an interface (`SO_BINDTODEVICE`), i.e.
   WireGuard upstreams and SOCKS5-through-WireGuard.
-- Go 1.26+ to build.
+- Go 1.27+ to build.
 - Optional: clang or Zig to recompile the eBPF object (a prebuilt object is
   included).
 
