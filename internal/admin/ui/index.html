@@ -220,7 +220,7 @@
   }
   .path-hop { font: 9px var(--font-mono); min-height: 11px; white-space: nowrap; }
   .path-error { margin-top: 8px; font: 12px var(--font-mono); color: var(--muted); }
-  .bypass-card { margin-top: 12px; }
+  .bypass-card { margin-bottom: 12px; }
   .bypass-bar { display: flex; height: 8px; margin-top: 14px; border-radius: 999px; overflow: hidden; background: var(--panel-2); }
   .bypass-bar .seg { height: 100%; width: 0; transition: width .3s ease; }
   .seg.udp, .sw.udp { background: #38bdf8; }
@@ -453,11 +453,9 @@
         <h2>Upstreams</h2>
         <span class="hint" id="upstreams-hint"></span>
       </div>
-      <div id="path-cards" class="path-list"></div>
-
       <div class="card path-card bypass-card">
         <div class="path-head">
-          <span class="path-name">not proxied</span>
+          <span class="path-name">direct</span>
           <span class="badge idle">bypass</span>
           <span class="path-stats mono muted" id="bypass-total">-</span>
         </div>
@@ -474,6 +472,8 @@
           <span><i class="sw other"></i>Other <b id="bypass-other">-</b></span>
         </div>
       </div>
+      <div id="path-cards" class="path-list"></div>
+
     </div>
 
   </section>
