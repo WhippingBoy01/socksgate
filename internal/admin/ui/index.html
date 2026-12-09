@@ -136,7 +136,6 @@
   button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
   button.ghost:hover { color: var(--text); border-color: var(--border); }
   button.icon { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; }
-  button.armed { border-color: var(--warn); color: var(--warn); }
   select { padding-right: 28px; }
 
   nav.tabs {
@@ -976,23 +975,7 @@ async function validateConfig() {
   }
 }
 
-let saveArmTimer = null;
-function disarmSave() {
-  const btn = $('config-save');
-  btn.classList.remove('armed');
-  btn.textContent = 'Save & apply';
-  window.clearTimeout(saveArmTimer);
-}
-
 async function saveConfig() {
-  const btn = $('config-save');
-  if (!btn.classList.contains('armed')) {
-    btn.classList.add('armed');
-    btn.textContent = 'Confirm save';
-    saveArmTimer = window.setTimeout(disarmSave, 4000);
-    return;
-  }
-  disarmSave();
   const persist = $('config-persist').checked;
   const yaml = $('config-yaml').value;
   setConfigBusy(true);
@@ -1017,13 +1000,18 @@ async function saveConfig() {
       lines.push('Run: sudo systemctl restart socksgate');
       lines.push('The web UI will be unavailable for a moment and then reconnect.');
     }
-    setConfigResult(lines.join('\n'), 'ok');
+    setBanner('');
     setDirty(false);
     await refreshStatus();
+    await loadConfig();
+    setConfigResult(lines.join('\n'), 'ok');
   } catch (err) {
-    setConfigResult(err.message.startsWith('unauthorized')
+    const msg = err.message.startsWith('unauthorized')
       ? 'Unauthorized: enter the API token in the top bar.'
-      : 'Not saved: ' + err.message, 'bad');
+      : 'Not saved: ' + err.message;
+    setConfigResult(msg, 'bad');
+    setBanner(err.message);
+    $('config-result').scrollIntoView({ block: 'nearest' });
   } finally {
     setConfigBusy(false);
   }
