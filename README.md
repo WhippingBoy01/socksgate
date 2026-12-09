@@ -235,6 +235,8 @@ wireguard:
   values override the allocation; `route: {enabled: false}` disables it.
 - `mtu` defaults to 1420 and `persistent_keepalive` to 25 seconds (set `0` to
   disable it).
+- IPv6 addresses are skipped (with a warning) if the kernel was booted with
+  IPv6 disabled; the proxy itself is IPv4-only.
 - If every tunnel is managed here, `wireguard-tools` is not needed – only
   kernel WireGuard support.
 - Private and preshared keys are redacted in API responses

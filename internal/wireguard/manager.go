@@ -80,6 +80,13 @@ func (m *Manager) setup(cfg config.WireGuardConfig, t tunnel) error {
 			return fmt.Errorf("address %q: %w", addr, err)
 		}
 		if err := netlink.AddrReplace(link, a); err != nil {
+			// A tunnel may carry an IPv6 address while the kernel was booted
+			// with IPv6 disabled. The proxy itself is IPv4-only, so skip it
+			// rather than refusing to start.
+			if a.IP.To4() == nil && (errors.Is(err, unix.EAFNOSUPPORT) || errors.Is(err, unix.EPROTONOSUPPORT)) {
+				m.logger.Warn("skipping IPv6 address: kernel has IPv6 disabled", "interface", t.name, "address", addr)
+				continue
+			}
 			return fmt.Errorf("add address %q: %w", addr, err)
 		}
 	}
