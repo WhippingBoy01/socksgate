@@ -246,6 +246,7 @@ components:
         healthy: {type: boolean}
         checked: {type: boolean}
         latency_ms: {type: number}
+        dial_latency_ms: {type: number}
         last_check: {type: string}
         last_error: {type: string}
         bytes_up: {type: integer}

@@ -356,12 +356,14 @@ func (p *Pool) DialNamed(ctx context.Context, name, host string, port uint16) (n
 		if ep.Name != name {
 			continue
 		}
+		start := time.Now()
 		conn, err := ep.DialContext(ctx, host, port, p.opts.DialTimeout)
+		elapsed := time.Since(start)
 		if err != nil {
-			ep.recordDial(false, err)
+			ep.recordDial(false, err, elapsed)
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		ep.recordDial(true, nil)
+		ep.recordDial(true, nil, elapsed)
 		return conn, nil
 	}
 	return nil, fmt.Errorf("upstream %q not found", name)
@@ -390,12 +392,14 @@ func (p *Pool) DialContext(ctx context.Context, host string, port uint16, origin
 		}
 		tried[ep] = struct{}{}
 
+		start := time.Now()
 		conn, err := ep.DialContext(ctx, dialHost(ep, host, originalIP), port, p.opts.DialTimeout)
+		elapsed := time.Since(start)
 		if err == nil {
-			ep.recordDial(true, nil)
+			ep.recordDial(true, nil, elapsed)
 			return conn, ep.Name, nil
 		}
-		ep.recordDial(false, err)
+		ep.recordDial(false, err, elapsed)
 		errs = append(errs, fmt.Sprintf("%s: %v", ep.Name, err))
 	}
 

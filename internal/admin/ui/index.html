@@ -74,7 +74,7 @@
 
   header.topbar {
     position: sticky; top: 0; z-index: 20;
-    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
     padding: 12px 22px; background: var(--bg-elev);
     border-bottom: 1px solid var(--border);
   }
@@ -89,7 +89,7 @@
   .brand .mark .glasses { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 20%, transparent); }
   .brand .name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .brand .version { color: var(--muted); font: 12px var(--font-mono); white-space: nowrap; }
-  .topbar .right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+  .topbar .right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 
   .live {
     display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px;
@@ -128,9 +128,8 @@
   select { padding-right: 28px; }
 
   nav.tabs {
-    display: flex; gap: 4px; padding: 10px 22px; overflow-x: auto;
-    border-bottom: 1px solid var(--border); background: var(--bg-elev);
-    scrollbar-width: none;
+    display: flex; gap: 4px; padding: 0; overflow-x: auto;
+    background: transparent; scrollbar-width: none;
   }
   nav.tabs::-webkit-scrollbar { display: none; }
   nav.tabs button {
@@ -203,13 +202,16 @@
   }
   .path-node .t { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .path-node .s { font-size: 11px; color: var(--muted); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .path-arrow { color: var(--muted); flex: 0 0 auto; }
   .path-dot {
     position: absolute; top: 50%; left: 0; z-index: 1; width: 8px; height: 8px; margin-top: -4px;
     border-radius: 50%; background: var(--ok); opacity: 0; pointer-events: none;
     box-shadow: 0 0 8px currentColor;
   }
   .path-dot.bad { background: var(--bad); }
+  .path-link { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; flex: 0 0 auto; color: var(--muted); }
+  .path-hop { font: 9px var(--font-mono); min-height: 11px; white-space: nowrap; }
+  .path-error { margin-top: 8px; font: 12px var(--font-mono); color: var(--muted); }
+  .path-error.bad { color: var(--bad); }
   .path-dot.run { animation: path-travel 1.2s linear infinite; }
   .path-icon { display: flex; justify-content: center; margin-bottom: 4px; color: var(--accent); }
   .path-icon svg { width: 18px; height: 18px; }
@@ -290,8 +292,8 @@
   .endpoint .desc { color: var(--muted); font-size: 12px; margin-left: auto; text-align: right; }
 
   @media (max-width: 760px) {
-    header.topbar { padding: 10px 14px; }
-    nav.tabs { padding: 8px 14px; }
+    header.topbar { padding: 10px 14px; gap: 10px; }
+    nav.tabs { order: 3; width: 100%; }
     main { padding: 14px; }
     #banner { margin: 12px 14px 0; }
     .token-field input { width: 130px; }
@@ -327,6 +329,12 @@
       <span class="version" id="version"></span>
     </div>
   </div>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tab-btn-overview" aria-controls="tab-overview" aria-selected="true" data-tab="overview">Overview</button>
+    <button role="tab" id="tab-btn-flows" aria-controls="tab-flows" aria-selected="false" tabindex="-1" data-tab="flows">Flows</button>
+    <button role="tab" id="tab-btn-config" aria-controls="tab-config" aria-selected="false" tabindex="-1" data-tab="config">Config</button>
+    <button role="tab" id="tab-btn-api" aria-controls="tab-api" aria-selected="false" tabindex="-1" data-tab="api">API</button>
+  </nav>
   <div class="right">
     <span class="live" id="live" role="status"><span class="dot"></span><span id="live-text">connecting</span></span>
     <span class="uptime" id="uptime"></span>
@@ -342,12 +350,6 @@
 </header>
 <div id="banner" role="alert" aria-live="polite"></div>
 
-<nav class="tabs" role="tablist" aria-label="Sections">
-  <button role="tab" id="tab-btn-overview" aria-controls="tab-overview" aria-selected="true" data-tab="overview">Overview</button>
-  <button role="tab" id="tab-btn-flows" aria-controls="tab-flows" aria-selected="false" tabindex="-1" data-tab="flows">Flows</button>
-  <button role="tab" id="tab-btn-config" aria-controls="tab-config" aria-selected="false" tabindex="-1" data-tab="config">Config</button>
-  <button role="tab" id="tab-btn-api" aria-controls="tab-api" aria-selected="false" tabindex="-1" data-tab="api">API</button>
-</nav>
 
 <main id="main">
   <section id="tab-overview" role="tabpanel" aria-labelledby="tab-btn-overview">
@@ -396,27 +398,10 @@
 
     <div class="section">
       <div class="section-head">
-        <h2>Packet path</h2>
-        <span class="hint">A pulse per upstream when its counters increase (5 s samples)</span>
-      </div>
-      <div id="path-cards" class="path-list"></div>
-    </div>
-
-    <div class="section">
-      <div class="section-head">
         <h2>Upstreams</h2>
         <span class="hint" id="upstreams-hint"></span>
       </div>
-      <div class="table-wrap">
-        <table>
-          <caption class="sr-only">Upstream health and traffic</caption>
-          <thead><tr>
-            <th>Name</th><th>Type</th><th>Address</th><th>Health</th>
-            <th class="num">Latency</th><th class="num">Data up / down</th><th>Last error</th>
-          </tr></thead>
-          <tbody id="upstreams-body"></tbody>
-        </table>
-      </div>
+      <div id="path-cards" class="path-list"></div>
     </div>
 
     <div class="section">
@@ -633,37 +618,6 @@ function emptyRow(cols, text) {
   return tr;
 }
 
-function renderUpstreams(list) {
-  const tb = $('upstreams-body');
-  tb.replaceChildren();
-  if (!list.length) {
-    tb.appendChild(emptyRow(7, 'No upstreams configured'));
-    return;
-  }
-  for (const u of list) {
-    const tr = document.createElement('tr');
-    td(tr, u.name);
-    td(tr, u.kind === 'wireguard' ? 'wireguard' : 'socks5');
-    let addr = u.interface || '';
-    if (u.kind !== 'wireguard') {
-      addr = (u.addresses && u.addresses.length) ? u.addresses.join(', ') : (u.server || '');
-      if (u.interface) addr += ' via ' + u.interface;
-    }
-    td(tr, addr, 'mono');
-
-    const health = document.createElement('span');
-    health.className = 'badge ' + (u.healthy ? 'ok' : 'bad');
-    health.textContent = u.healthy ? 'healthy' : 'down';
-    td(tr, health);
-    td(tr, (Number(u.latency_ms) || 0).toFixed(1) + ' ms', 'num mono');
-    td(tr, fmtBytes(u.bytes_up || 0) + ' / ' + fmtBytes(u.bytes_down || 0), 'num mono');
-    td(tr, u.last_error || '-', u.last_error ? 'bad' : 'muted');
-    tb.appendChild(tr);
-  }
-  const healthy = list.filter((u) => u.healthy).length;
-  $('upstreams-hint').textContent = healthy + ' of ' + list.length + ' healthy';
-}
-
 async function refreshStatus() {
   try {
     const st = await api('/api/v1/status');
@@ -700,7 +654,6 @@ async function refreshStatus() {
 
     state.interface = st.interface || '';
     state.upstreams = st.upstreams || [];
-    renderUpstreams(state.upstreams);
     renderUpstreamFilter(state.upstreams);
     renderGroupFilter(state.upstreams);
     if (state.upstreams.length && !state.upstreams.some((u) => u.healthy)) {
@@ -1133,6 +1086,7 @@ function ensurePathCards(list) {
     track.append(dot);
 
     const nodes = [];
+    const links = [];
     const defs = [
       { title: 'ingress', sub: '', icon: 'ingress' },
       { title: 'eBPF', sub: 'flow_map', icon: 'bee' },
@@ -1142,10 +1096,16 @@ function ensurePathCards(list) {
     ];
     defs.forEach((def, i) => {
       if (i > 0) {
+        const link = document.createElement('div');
+        link.className = 'path-link';
         const arrow = document.createElement('span');
-        arrow.className = 'path-arrow';
+        arrow.className = 'arrow';
         arrow.textContent = '→';
-        track.append(arrow);
+        const hop = document.createElement('span');
+        hop.className = 'path-hop';
+        link.append(arrow, hop);
+        track.append(link);
+        links.push(hop);
       }
       const node = document.createElement('div');
       node.className = 'path-node';
@@ -1160,10 +1120,13 @@ function ensurePathCards(list) {
       nodes.push({ title, sub });
     });
 
-    card.append(head, track);
+    const errEl = document.createElement('div');
+    errEl.className = 'path-error';
+
+    card.append(head, track, errEl);
     container.append(card);
 
-    state.path.set(u.name, { badge, group, stats, dot, nodes, last: null });
+    state.path.set(u.name, { badge, group, stats, dot, nodes, links, err: errEl, last: null });
   }
 }
 
@@ -1184,6 +1147,8 @@ async function runUpstreamTest(name, btn) {
 function refreshPath(animate) {
   const list = state.upstreams;
   ensurePathCards(list);
+  const hint = $('upstreams-hint');
+  if (hint) hint.textContent = list.filter((u) => u.healthy).length + ' of ' + list.length + ' healthy';
 
   for (const u of list) {
     const p = state.path.get(u.name);
@@ -1197,7 +1162,8 @@ function refreshPath(animate) {
     } else {
       p.group.style.display = 'none';
     }
-    p.stats.textContent = fmtNum(Number(u.latency_ms) || 0) + ' ms · ↑' + fmtBytes(u.bytes_up || 0) +
+    p.stats.textContent = 'rtt ' + fmtNum(Number(u.latency_ms) || 0) + ' ms · dial ' +
+      fmtNum(Number(u.dial_latency_ms) || 0) + ' ms · ↑' + fmtBytes(u.bytes_up || 0) +
       ' ↓' + fmtBytes(u.bytes_down || 0) + ' · ' + intFmt.format(u.dials || 0) + ' dials';
 
     p.nodes[0].sub.textContent = state.interface || 'ingress';
@@ -1208,6 +1174,13 @@ function refreshPath(animate) {
       ? 'wireguard · ' + (u.interface || '?')
       : 'socks5 · ' + ((u.addresses && u.addresses[0]) || u.server || '?');
     p.nodes[4].sub.textContent = 'destination';
+
+    p.links[0].textContent = '';
+    p.links[1].textContent = '';
+    p.links[2].textContent = (Number(u.dial_latency_ms) || 0) > 0 ? fmtNum(u.dial_latency_ms) + ' ms' : '';
+    p.links[3].textContent = fmtNum(Number(u.latency_ms) || 0) + ' ms';
+    p.err.textContent = u.last_error || '';
+    p.err.classList.toggle('bad', Boolean(u.last_error));
 
     const total = (u.bytes_up || 0) + (u.bytes_down || 0) + (u.dials || 0) + (u.dial_failures || 0);
     const prev = p.last;

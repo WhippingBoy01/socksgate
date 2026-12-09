@@ -53,6 +53,7 @@ type Endpoint struct {
 	healthy     bool
 	checked     bool
 	latency     time.Duration
+	dialLatency time.Duration
 	okStreak    int
 	failStreak  int
 	lastCheck   time.Time
@@ -190,13 +191,21 @@ func (e *Endpoint) recordCheck(ok bool, d time.Duration, err error, opts HealthO
 	return wasHealthy != e.healthy, e.healthy
 }
 
-// recordDial applies the result of a user-data connection attempt.
-func (e *Endpoint) recordDial(ok bool, err error) {
+// recordDial applies the result of a user-data connection attempt and its
+// duration.
+func (e *Endpoint) recordDial(ok bool, err error, d time.Duration) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if ok {
 		e.dials++
 		e.cooldown = time.Time{}
+		if d > 0 {
+			if e.dialLatency == 0 {
+				e.dialLatency = d
+			} else {
+				e.dialLatency = (e.dialLatency*7 + d*3) / 10
+			}
+		}
 		return
 	}
 	e.dialFailure++
@@ -208,26 +217,27 @@ func (e *Endpoint) recordDial(ok bool, err error) {
 
 // Snapshot is a point-in-time view of an endpoint for status output.
 type Snapshot struct {
-	Name        string   `json:"name"`
-	Kind        string   `json:"kind"`
-	Hostname    string   `json:"hostname,omitempty"`
-	Server      string   `json:"server,omitempty"`
-	Addresses   []string `json:"addresses,omitempty"`
-	Interface   string   `json:"interface,omitempty"`
-	Weight      int      `json:"weight"`
-	Priority    int      `json:"priority"`
-	Group       string   `json:"group,omitempty"`
-	Healthy     bool     `json:"healthy"`
-	Checked     bool     `json:"checked"`
-	LatencyMS   float64  `json:"latency_ms"`
-	LastCheck   string   `json:"last_check,omitempty"`
-	LastError   string   `json:"last_error,omitempty"`
-	BytesUp     uint64   `json:"bytes_up"`
-	BytesDown   uint64   `json:"bytes_down"`
-	ChecksOK    uint64   `json:"checks_ok"`
-	ChecksFail  uint64   `json:"checks_failed"`
-	Dials       uint64   `json:"dials"`
-	DialFailure uint64   `json:"dial_failures"`
+	Name          string   `json:"name"`
+	Kind          string   `json:"kind"`
+	Hostname      string   `json:"hostname,omitempty"`
+	Server        string   `json:"server,omitempty"`
+	Addresses     []string `json:"addresses,omitempty"`
+	Interface     string   `json:"interface,omitempty"`
+	Weight        int      `json:"weight"`
+	Priority      int      `json:"priority"`
+	Group         string   `json:"group,omitempty"`
+	Healthy       bool     `json:"healthy"`
+	Checked       bool     `json:"checked"`
+	LatencyMS     float64  `json:"latency_ms"`
+	DialLatencyMS float64  `json:"dial_latency_ms"`
+	LastCheck     string   `json:"last_check,omitempty"`
+	LastError     string   `json:"last_error,omitempty"`
+	BytesUp       uint64   `json:"bytes_up"`
+	BytesDown     uint64   `json:"bytes_down"`
+	ChecksOK      uint64   `json:"checks_ok"`
+	ChecksFail    uint64   `json:"checks_failed"`
+	Dials         uint64   `json:"dials"`
+	DialFailure   uint64   `json:"dial_failures"`
 }
 
 // Snapshot returns a copy of the endpoint state.
@@ -235,25 +245,26 @@ func (e *Endpoint) Snapshot() Snapshot {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	s := Snapshot{
-		Name:        e.Name,
-		Kind:        e.Kind,
-		Hostname:    e.Hostname,
-		Server:      e.Server,
-		Addresses:   append([]string(nil), e.addrs...),
-		Interface:   e.Interface,
-		Weight:      e.Weight,
-		Priority:    e.Priority,
-		Group:       e.Group,
-		Healthy:     e.healthy,
-		Checked:     e.checked,
-		LatencyMS:   float64(e.latency.Microseconds()) / 1000,
-		LastError:   e.lastError,
-		BytesUp:     e.bytesUp.Load(),
-		BytesDown:   e.bytesDown.Load(),
-		ChecksOK:    e.checksOK,
-		ChecksFail:  e.checksFail,
-		Dials:       e.dials,
-		DialFailure: e.dialFailure,
+		Name:          e.Name,
+		Kind:          e.Kind,
+		Hostname:      e.Hostname,
+		Server:        e.Server,
+		Addresses:     append([]string(nil), e.addrs...),
+		Interface:     e.Interface,
+		Weight:        e.Weight,
+		Priority:      e.Priority,
+		Group:         e.Group,
+		Healthy:       e.healthy,
+		Checked:       e.checked,
+		LatencyMS:     float64(e.latency.Microseconds()) / 1000,
+		DialLatencyMS: float64(e.dialLatency.Microseconds()) / 1000,
+		LastError:     e.lastError,
+		BytesUp:       e.bytesUp.Load(),
+		BytesDown:     e.bytesDown.Load(),
+		ChecksOK:      e.checksOK,
+		ChecksFail:    e.checksFail,
+		Dials:         e.dials,
+		DialFailure:   e.dialFailure,
 	}
 	if !e.lastCheck.IsZero() {
 		s.LastCheck = e.lastCheck.UTC().Format(time.RFC3339)
