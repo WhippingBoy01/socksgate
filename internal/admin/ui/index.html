@@ -216,7 +216,7 @@
   .path-dot {
     position: absolute; top: 50%; left: 0; z-index: 1; width: 9px; height: 9px; margin-top: -4.5px;
     border-radius: 50%; background: var(--ok); opacity: 0; pointer-events: none;
-    box-shadow: 0 0 10px currentColor;
+    box-shadow: 0 0 10px currentColor; will-change: transform, opacity;
   }
   .path-dot.bad { background: var(--bad); }
   .path-link {
@@ -250,9 +250,10 @@
   .type-icon.ebpf { color: var(--ebpf); }
   .type-icon.globe { color: var(--globe); }
   @keyframes path-travel {
-    0% { left: 0; opacity: 1; }
+    0% { transform: translateX(0); opacity: 0; }
+    8% { opacity: 1; }
     85% { opacity: 1; }
-    100% { left: calc(100% - 8px); opacity: 0; }
+    100% { transform: translateX(var(--travel, 0px)); opacity: 0; }
   }
 
   .badge {
@@ -1294,9 +1295,13 @@ function ensurePathCards(list) {
 
     const track = document.createElement('div');
     track.className = 'path-track';
-    const dot = document.createElement('span');
-    dot.className = 'path-dot';
-    track.append(dot);
+    const dots = [];
+    for (let i = 0; i < 6; i++) {
+      const dot = document.createElement('span');
+      dot.className = 'path-dot';
+      track.append(dot);
+      dots.push(dot);
+    }
 
     const nodes = [];
     const links = [];
@@ -1333,7 +1338,7 @@ function ensurePathCards(list) {
     card.append(head, track, errEl);
     container.append(card);
 
-    state.path.set(u.name, { badge, group, tune, stats, dot, nodes, links, err: errEl, last: null });
+    state.path.set(u.name, { badge, group, tune, stats, dots, track, nodes, links, err: errEl, last: null, lastBytes: 0, lastTime: 0 });
   }
 }
 
@@ -1377,14 +1382,31 @@ function refreshPath(animate) {
     p.err.textContent = u.last_error || '';
     p.err.classList.toggle('bad', Boolean(u.last_error));
 
-    const total = (u.bytes_up || 0) + (u.bytes_down || 0) + (u.dials || 0) + (u.dial_failures || 0);
+    const bytes = (u.bytes_up || 0) + (u.bytes_down || 0);
+    const total = bytes + (u.dials || 0) + (u.dial_failures || 0);
     const prev = p.last;
+    const now = Date.now();
+    const dt = p.lastTime ? Math.max(0.001, (now - p.lastTime) / 1000) : 0;
+    const rate = dt > 0 ? Math.max(0, bytes - p.lastBytes) / dt : 0;
     p.last = total;
-    p.dot.classList.toggle('bad', !u.healthy);
+    p.lastBytes = bytes;
+    p.lastTime = now;
+    p.track.style.setProperty('--travel', Math.max(0, p.track.scrollWidth - 10) + 'px');
+
+    for (const dot of p.dots) dot.classList.toggle('bad', !u.healthy);
     if (animate && prev !== null && total > prev) {
-      p.dot.classList.add('run');
+      const active = Math.min(p.dots.length, 1 + Math.floor(Math.log2(1 + rate / (128 * 1024))));
+      const duration = Math.max(0.45, Math.min(1.5, 1.5 - Math.log10(1 + rate / (64 * 1024)) * 0.15));
+      p.dots.forEach((dot, i) => {
+        const on = i < active;
+        if (on) {
+          dot.style.animationDuration = duration.toFixed(2) + 's';
+          dot.style.animationDelay = ((i * duration) / Math.max(active, 1)).toFixed(2) + 's';
+        }
+        dot.classList.toggle('run', on);
+      });
       clearTimeout(p.timer);
-      p.timer = setTimeout(() => p.dot.classList.remove('run'), 8000);
+      p.timer = setTimeout(() => p.dots.forEach((dot) => dot.classList.remove('run')), 8000);
     }
   }
 }
