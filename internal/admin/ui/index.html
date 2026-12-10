@@ -178,7 +178,9 @@
     padding: 22px; display: flex; flex-direction: column;
   }
   main > section[role="tabpanel"]:not([hidden]) { flex: 1 1 auto; min-height: 0; }
-  #tab-flows:not([hidden]) { display: flex; flex-direction: column; }
+  #tab-flows:not([hidden]), #tab-config:not([hidden]) { display: flex; flex-direction: column; }
+  #tab-config .editor { flex: 1 1 auto; min-height: 220px; height: auto; }
+  #tab-config pre#config-result { flex: none; max-height: 28vh; overflow: auto; }
   #tab-flows .flow-split { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
   #tab-flows .flow-panel { min-height: 0; }
   #tab-flows .flow-panel .table-wrap {
@@ -717,7 +719,7 @@
       <div class="flow-panel">
         <div class="section-head">
           <h2>direct</h2>
-          <span class="hint">sampled UDP + captured ICMP – blocked packets are always recorded</span>
+          <span class="hint" id="udp-summary">sampled UDP + captured ICMP – blocked packets are always recorded</span>
         </div>
         <div class="toolbar">
           <label class="field">Protocol<select id="udp-proto">
@@ -1034,6 +1036,14 @@ function renderUDPEvents() {
   });
 
   $('udp-meta').textContent = events.length + ' of ' + state.udpEvents.length + ' event(s)';
+  const counts = state.udpEvents.reduce((acc, e) => {
+    const key = e.protocol + '/' + (e.action === 'blocked' ? 'drop' : e.action === 'passed' ? 'direct' : e.action);
+    acc[key] = (acc[key] || 0) + 1;
+    return acc;
+  }, {});
+  $('udp-summary').textContent = Object.keys(counts).length
+    ? Object.entries(counts).map(([k, v]) => v + ' ' + k).join(' · ')
+    : 'no sampled traffic yet';
   const tb = $('udp-body');
   tb.replaceChildren();
   if (!events.length) {
