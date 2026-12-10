@@ -202,7 +202,7 @@
   .path-list { display: grid; gap: 10px; }
   .path-fanout { position: relative; }
   .path-shared {
-    position: relative; display: flex; align-items: center; gap: 6px; width: 50%;
+    position: relative; display: flex; align-items: center; gap: 22px; width: 50%;
   }
   .path-shared .path-node {
     position: relative; z-index: 1; flex: 1 1 0; min-width: 0; background: var(--panel);
@@ -215,24 +215,28 @@
     content: ""; position: absolute; left: 50%; top: 28px; bottom: 18px;
     width: 1px; background: var(--border-strong);
   }
-  .rail-packet {
-    position: absolute; left: 0; top: 50%; z-index: 2;
-    width: 14px; height: 9px; margin-top: -4.5px;
-    border-radius: 2px; background: var(--accent); opacity: 0; pointer-events: none;
-    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
+  .journey-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+  .journey {
+    position: absolute; left: 0; top: 0;
+    width: 14px; height: 9px; margin-left: -7px; margin-top: -4.5px;
+    border-radius: 2px; background: var(--ok); opacity: 0; pointer-events: none;
+    box-shadow: 0 0 8px color-mix(in srgb, var(--ok) 55%, transparent);
     will-change: transform, opacity;
   }
-  .rail-packet::before {
+  .journey::before {
     content: ""; position: absolute; inset: 2px 3px;
     border-top: 1px solid rgba(0, 0, 0, .35);
     border-bottom: 1px solid rgba(0, 0, 0, .35);
   }
-  .rail-packet.run { animation: rail-travel 1.7s linear infinite; }
-  @keyframes rail-travel {
-    0% { transform: translateX(0); opacity: 0; }
-    10% { opacity: 1; }
-    85% { opacity: 1; }
-    100% { transform: translateX(var(--rail-travel, 0px)); opacity: 0; }
+  .journey.bad { background: var(--bad); box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 55%, transparent); }
+  .journey.warn { background: var(--warn); box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 55%, transparent); }
+  .journey.go { animation: journey var(--duration, 1.4s) linear var(--delay, 0s) 1; }
+  @keyframes journey {
+    0% { transform: translate(0, var(--rail-y, 0px)); opacity: 0; }
+    6% { opacity: 1; }
+    38% { transform: translate(var(--rail-x, 0px), var(--rail-y, 0px)); opacity: 1; }
+    52% { transform: translate(var(--rail-x, 0px), var(--branch-y, 0px)); opacity: 1; }
+    100% { transform: translate(var(--end-x, 0px), var(--branch-y, 0px)); opacity: 0; }
   }
   .path-cards-wrap { position: relative; margin-left: 50%; padding-left: 16px; }
   .path-branch { position: relative; }
@@ -245,7 +249,6 @@
     height: 1px; background: var(--border-strong);
   }
   .path-track .path-node { position: relative; z-index: 1; }
-  .path-track .path-dot { z-index: 2; }
   .path-node.dest { min-width: 160px; text-align: left; }
   .path-node.dest .s {
     white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.4;
@@ -263,25 +266,6 @@
   }
   .path-node .t { font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .path-node .s { font-size: 10px; color: var(--muted); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .path-dot {
-    position: absolute; top: 50%; left: 0; z-index: 1; width: 14px; height: 9px; margin-top: -4.5px;
-    border-radius: 2px; background: var(--ok); opacity: 0; pointer-events: none;
-    box-shadow: 0 0 8px color-mix(in srgb, var(--ok) 55%, transparent);
-    will-change: transform, opacity;
-  }
-  .path-dot::before {
-    content: ""; position: absolute; inset: 2px 3px;
-    border-top: 1px solid rgba(0, 0, 0, .35);
-    border-bottom: 1px solid rgba(0, 0, 0, .35);
-  }
-  .path-dot.bad {
-    background: var(--bad);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 55%, transparent);
-  }
-  .path-dot.warn {
-    background: var(--warn);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 55%, transparent);
-  }
   .path-link {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 3px; flex: 1 1 44px; min-width: 36px; padding: 0 4px; color: var(--muted);
@@ -314,19 +298,11 @@
   .bypass-legend b { color: var(--text); font-family: var(--font-mono); font-weight: 600; }
   .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
   .path-error.bad { color: var(--bad); }
-  .path-dot.run { animation: path-travel 1.2s linear infinite; }
   .type-icon { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; flex: none; color: var(--accent); }
   .type-icon svg { display: block; width: 14px; height: 14px; }
   .type-icon.wireguard { color: var(--wireguard); }
   .type-icon.ebpf { color: var(--ebpf); }
   .type-icon.globe { color: var(--globe); }
-  @keyframes path-travel {
-    0% { transform: translateX(0); opacity: 0; }
-    8% { opacity: 1; }
-    85% { opacity: 1; }
-    100% { transform: translateX(var(--travel, 0px)); opacity: 0; }
-  }
-
   .badge {
     display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px;
     border-radius: 999px; font-size: 12px; font-weight: 550; border: 1px solid transparent;
@@ -577,7 +553,6 @@
       </div>
       <div class="path-fanout">
         <div class="path-shared" id="path-shared">
-          <span class="rail-packet" id="rail-packet"></span>
           <div class="path-node shared"><span data-type-icon="ingress"></span><div class="t">ingress</div><div class="s" id="flow-ingress">-</div></div>
           <div class="path-node shared"><span data-type-icon="bee"></span><div class="t">eBPF</div><div class="s">flow_map</div></div>
           <div class="path-node shared"><span data-type-icon="intercept"></span><div class="t">intercept</div><div class="s">listener</div></div>
@@ -585,6 +560,7 @@
         <div class="path-cards-wrap">
           <div id="path-cards" class="path-list"></div>
         </div>
+        <div class="journey-layer" id="journey-layer"></div>
       </div>
 
     </div>
@@ -1379,12 +1355,12 @@ function ensurePathCards(list) {
 
     const track = document.createElement('div');
     track.className = 'path-track';
-    const dots = [];
+    const journeys = [];
     for (let i = 0; i < 6; i++) {
-      const dot = document.createElement('span');
-      dot.className = 'path-dot';
-      track.append(dot);
-      dots.push(dot);
+      const packet = document.createElement('span');
+      packet.className = 'journey';
+      $('journey-layer').append(packet);
+      journeys.push(packet);
     }
 
     const nodes = [];
@@ -1422,10 +1398,40 @@ function ensurePathCards(list) {
     card.append(head, track, errEl);
     container.append(card);
 
-    state.path.set(u.name, { badge, group, tune, stats, dots, track, nodes, links, err: errEl, last: null, lastBytes: 0, lastTime: 0, lastChecks: null });
+    state.path.set(u.name, { badge, group, tune, stats, journeys, track, nodes, links, err: errEl, last: null, lastBytes: 0, lastTime: 0, lastChecks: null });
   }
 }
 
+
+function launchJourneys(p, healthy, count, duration, healthOnly) {
+  const fan = document.querySelector('.path-fanout');
+  const shared = $('path-shared');
+  if (!fan || !shared) return;
+
+  const fanRect = fan.getBoundingClientRect();
+  const sharedRect = shared.getBoundingClientRect();
+  const trackRect = p.track.getBoundingClientRect();
+
+  const railX = Math.max(0, sharedRect.right - fanRect.left);
+  const railY = sharedRect.top + sharedRect.height / 2 - fanRect.top;
+  const branchY = trackRect.top + trackRect.height / 2 - fanRect.top;
+  const endX = Math.max(railX, fanRect.width - 14);
+
+  p.journeys.forEach((el, i) => {
+    el.classList.remove('go', 'bad', 'warn');
+    if (i >= count) return;
+    el.classList.toggle('bad', !healthy);
+    el.classList.toggle('warn', healthOnly);
+    el.style.setProperty('--rail-x', railX + 'px');
+    el.style.setProperty('--rail-y', railY + 'px');
+    el.style.setProperty('--branch-y', branchY + 'px');
+    el.style.setProperty('--end-x', endX + 'px');
+    el.style.setProperty('--duration', duration.toFixed(2) + 's');
+    el.style.setProperty('--delay', ((i * duration) / Math.max(count, 1)).toFixed(2) + 's');
+    void el.offsetWidth;
+    el.classList.add('go');
+  });
+}
 
 function refreshPath(animate) {
   const list = state.upstreams;
@@ -1507,39 +1513,18 @@ function refreshPath(animate) {
     for (const dot of p.dots) dot.classList.toggle('bad', !u.healthy);
 
     if (animate && (dataPulse || healthPulse)) {
-      anyPulse = true;
       const healthOnly = healthPulse && !dataPulse;
-      const active = healthOnly
+      const count = healthOnly
         ? 1
-        : Math.min(p.dots.length, 1 + Math.floor(Math.log2(1 + rate / (128 * 1024))));
+        : Math.min(p.journeys.length, 1 + Math.floor(Math.log2(1 + rate / (128 * 1024))));
       const duration = healthOnly
-        ? 1.2
-        : Math.max(0.45, Math.min(1.5, 1.5 - Math.log10(1 + rate / (64 * 1024)) * 0.15));
-
-      p.dots.forEach((dot, i) => {
-        dot.classList.toggle('warn', healthOnly);
-        const on = i < active;
-        if (on) {
-          dot.style.animationDuration = duration.toFixed(2) + 's';
-          dot.style.animationDelay = ((i * duration) / Math.max(active, 1)).toFixed(2) + 's';
-        }
-        dot.classList.toggle('run', on);
-      });
-      clearTimeout(p.timer);
-      p.timer = setTimeout(() => p.dots.forEach((dot) => dot.classList.remove('run')), 8000);
+        ? 1.4
+        : Math.max(0.8, Math.min(1.7, 1.7 - Math.log10(1 + rate / (64 * 1024)) * 0.15));
+      launchJourneys(p, u.healthy, count, duration, healthOnly);
     }
   }
 
-  const rail = $('rail-packet');
-  if (rail) {
-    const shared = $('path-shared');
-    if (shared) rail.style.setProperty('--rail-travel', Math.max(0, shared.clientWidth - 14) + 'px');
-    if (anyPulse) {
-      rail.classList.add('run');
-      clearTimeout(state.railTimer);
-      state.railTimer = setTimeout(() => rail.classList.remove('run'), 8000);
-    }
-  }
+
 }
 
 const tabs = [...document.querySelectorAll('[role="tab"]')];
