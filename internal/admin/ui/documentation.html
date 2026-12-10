@@ -65,6 +65,7 @@ nftables or policy routing.</p>
   <li><a href="#upstreams">Upstreams</a></li>
   <li><a href="#wireguard">WireGuard</a></li>
   <li><a href="#health">Health checks</a></li>
+  <li><a href="#animation">Animation</a></li>
   <li><a href="#api">API</a></li>
   <li><a href="#debug">Debugging</a></li>
   <li><a href="#troubleshooting">Troubleshooting</a></li>
@@ -261,6 +262,33 @@ and the upstream.</p>
   <tr><td><code>dial_timeout</code></td><td>10s</td><td>Timeout for one upstream connection attempt: TCP connect plus SOCKS negotiation/CONNECT, or the WireGuard dial. With <code>max_attempts</code> the total can be higher.</td></tr>
   <tr><td><code>idle_timeout</code></td><td>0s (off)</td><td>Close a relayed connection after this long without traffic in either direction. A non-zero value disables the zero-copy <code>splice</code> fast path.</td></tr>
 </table>
+
+<h2 id="animation">Upstream animation</h2>
+<p>The Upstreams view is a flow diagram: a shared rail (ingress → eBPF →
+intercept) on the left and one branch per upstream on the right, plus a
+<code>direct</code> branch for traffic that never enters the upstream pool.
+Small packet shapes travel along the drawn bus when counters increase. It is a
+visualisation of aggregate counters, not a per-packet trace.</p>
+
+<table>
+  <tr><th>Packet</th><th>Colour</th><th>Triggered by</th></tr>
+  <tr><td>data</td><td>green</td><td>An upstream's bytes or dials increased. The byte rate controls how many packets are shown and how fast they move.</td></tr>
+  <tr><td>down</td><td>red</td><td>Same as data, but the upstream is unhealthy.</td></tr>
+  <tr><td>health</td><td>yellow</td><td><code>checks_ok + checks_failed</code> increased, i.e. a health probe ran.</td></tr>
+  <tr><td>udp</td><td>blue</td><td>eBPF <code>udp_passed_bytes</code> increased (bypassed UDP).</td></tr>
+  <tr><td>ipv6</td><td>purple</td><td>eBPF <code>ipv6_bytes</code> increased.</td></tr>
+  <tr><td>icmp</td><td>white</td><td>eBPF <code>icmp_bytes</code> increased.</td></tr>
+  <tr><td>drop</td><td>red burst</td><td>eBPF <code>udp_dropped_bytes</code> increased; the packet explodes at eBPF.</td></tr>
+  <tr><td>tunnel</td><td>white burst</td><td>eBPF <code>icmp_tunneled</code> increased; ICMP was captured for the relay.</td></tr>
+</table>
+
+<p>The UI polls <code>/api/v1/status</code> every 5 seconds and compares every
+counter with the previous sample. Journeys are plain CSS animations
+(<code>transform</code>/<code>opacity</code>) with a fixed pool of at most six
+packets per branch, so the animation adds no datapath work. Byte counters are
+updated when a connection closes, so a long-lived connection only shows up when
+it ends. Graphs keep the last 10 minutes in the browser and start over when the
+page is reloaded.</p>
 
 <h2 id="api">API and web UI</h2>
 <p>Enable it with <code>admin.listen</code>. When <code>admin.token</code> is set, send

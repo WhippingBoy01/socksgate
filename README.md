@@ -114,15 +114,15 @@ make ZIG=/path/to/zig build
 Install system-wide (binary, example config and systemd unit):
 
 ```sh
-sudo make install
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin socksgate
-sudo chown -R socksgate:socksgate /etc/socksgate
-sudo systemctl daemon-reload && sudo systemctl enable --now socksgate
+sudo make install-system
 ```
 
-`make install` honours `PREFIX`, `BINDIR`, `SYSCONFDIR`, `SYSTEMD_UNIT_DIR` and
-`DESTDIR` (for packaging). It does not create users or enable services.
-`make uninstall` removes the binary and unit but keeps the configuration.
+`make install` only copies files (binary, example config, systemd unit) and
+honours `PREFIX`, `BINDIR`, `SYSCONFDIR`, `SYSTEMD_UNIT_DIR` and `DESTDIR`, so
+it stays safe for packaging. `make install-system` additionally creates the
+`socksgate` user, hands it the configuration directory, reloads systemd and
+(enables and) restarts the unit. `make uninstall` removes the binary and unit
+but keeps the configuration.
 
 Tagged releases (`v*`) are built by `.github/workflows/release.yml` for
 linux/amd64 and linux/arm64 with checksums, a CycloneDX SBOM and GitHub build

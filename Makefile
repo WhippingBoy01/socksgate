@@ -30,7 +30,7 @@ ifneq ($(VERSION),)
 LDFLAGS := -ldflags "-X main.version=$(VERSION)"
 endif
 
-.PHONY: all bpf build test test-ebpf vet clean install uninstall
+.PHONY: all bpf build test test-ebpf vet clean install install-system uninstall
 
 all: build
 
@@ -62,6 +62,23 @@ install: build
 	@echo "  useradd --system --no-create-home --shell /usr/sbin/nologin socksgate"
 	@echo "  chown -R socksgate:socksgate $(SYSCONFDIR)"
 	@echo "  systemctl daemon-reload && systemctl enable --now socksgate"
+
+# install-system also creates the service user and enables the unit. It is
+# deliberately separate from `install`, which must stay DESTDIR-safe for
+# packaging.
+install-system: install
+ifneq ($(DESTDIR),)
+	@echo "install-system cannot be used with DESTDIR; use 'make install'" >&2
+	@exit 1
+else
+	@test "$$(id -u)" -eq 0 || { echo "install-system must run as root" >&2; exit 1; }
+	id -u socksgate >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin socksgate
+	chown -R socksgate:socksgate $(SYSCONFDIR)
+	systemctl daemon-reload
+	systemctl enable socksgate
+	systemctl restart socksgate
+	@echo "socksgate installed and running."
+endif
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/socksgate
