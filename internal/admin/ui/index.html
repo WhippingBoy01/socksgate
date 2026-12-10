@@ -326,7 +326,6 @@
   .bypass-bar { display: flex; height: 8px; margin-top: 14px; border-radius: 999px; overflow: hidden; background: var(--panel-2); }
   .bypass-bar .seg { height: 100%; width: 0; transition: width .3s ease; }
   .seg.udp, .sw.udp { background: #38bdf8; }
-  .seg.drop, .sw.drop { background: var(--bad); }
   .seg.ipv6, .sw.ipv6 { background: #c084fc; }
   .seg.other, .sw.other { background: var(--muted); }
   .bypass-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--muted); }
@@ -584,13 +583,11 @@
             </div>
             <div class="bypass-bar" aria-hidden="true">
               <span id="bypass-seg-udp" class="seg udp"></span>
-              <span id="bypass-seg-drop" class="seg drop"></span>
               <span id="bypass-seg-ipv6" class="seg ipv6"></span>
               <span id="bypass-seg-other" class="seg other"></span>
             </div>
             <div class="bypass-legend">
               <span><i class="sw udp"></i>UDP forwarded <b id="bypass-udp">-</b></span>
-              <span><i class="sw drop"></i>UDP blocked <b id="bypass-udp-drop">-</b></span>
               <span><i class="sw ipv6"></i>IPv6 <b id="bypass-ipv6">-</b></span>
               <span><i class="sw other"></i>Other <b id="bypass-other">-</b></span>
             </div>
@@ -1371,11 +1368,11 @@ function launchBoom() {
 function updateBypass(e) {
   const vals = {
     udp: e ? e.udp_passed_bytes || 0 : 0,
-    drop: e ? e.udp_dropped_bytes || 0 : 0,
     ipv6: e ? e.ipv6_bytes || 0 : 0,
     other: e ? e.other_bytes || 0 : 0,
   };
-  const total = vals.udp + vals.drop + vals.ipv6 + vals.other;
+  const drop = e ? e.udp_dropped_bytes || 0 : 0;
+  const total = vals.udp + vals.ipv6 + vals.other;
   const prev = state.lastBypass;
   state.lastBypass = total;
   if (prev !== null && total > prev) {
@@ -1385,12 +1382,11 @@ function updateBypass(e) {
       g ? g.ebpfX : undefined);
   }
 
-  const drop = vals.drop;
   const prevDrop = state.lastDrop;
   state.lastDrop = drop;
   if (prevDrop !== null && drop > prevDrop) launchBoom();
   $('bypass-total').textContent = total ? fmtBytes(total) + ' bypassed' : 'no bypassed traffic';
-  for (const [key, id] of [['udp', 'bypass-udp'], ['drop', 'bypass-udp-drop'], ['ipv6', 'bypass-ipv6'], ['other', 'bypass-other']]) {
+  for (const [key, id] of [['udp', 'bypass-udp'], ['ipv6', 'bypass-ipv6'], ['other', 'bypass-other']]) {
     $(id).textContent = fmtBytes(vals[key]);
     $('bypass-seg-' + key).style.width = total ? ((vals[key] / total) * 100).toFixed(1) + '%' : '0%';
   }
