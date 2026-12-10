@@ -253,7 +253,7 @@
   .path-cards-wrap { position: relative; margin-left: 50%; padding-left: 16px; }
   .path-branch { position: relative; }
   .path-branch::before {
-    content: ""; position: absolute; left: -16px; top: 28px;
+    content: ""; position: absolute; left: -16px; top: var(--stub-y, 28px);
     width: 16px; height: 1px; background: var(--border-strong);
   }
   /* direct branches from eBPF, not from the intercept trunk */
@@ -1467,21 +1467,25 @@ function updateTrunk() {
   const cards = $('path-cards');
   if (!fan || !cards || !cards.children.length) return;
   const fr = fan.getBoundingClientRect();
-  const first = cards.children[0].getBoundingClientRect();
-  const last = cards.children[cards.children.length - 1].getBoundingClientRect();
 
-  const top = first.top + 28 - fr.top;
-  let bottom = last.top + 28 - fr.top;
-  // The packets descend at each branch's track centre, which can be lower
-  // than the stub. Extend the trunk so the last one still lands on it.
-  for (const p of state.path.values()) {
-    const r = p.track.getBoundingClientRect();
-    const centre = r.top + r.height / 2 - fr.top;
-    if (centre > bottom) bottom = centre;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const card of cards.children) {
+    const track = card.querySelector('.path-track');
+    if (!track) continue;
+    const cr = card.getBoundingClientRect();
+    const tr = track.getBoundingClientRect();
+    const lane = tr.top + tr.height / 2 - fr.top;
+    // Align each branch stub with its packet lane, so the trunk ends in a
+    // proper bend at both the top and the bottom.
+    card.style.setProperty('--stub-y', (lane - (cr.top - fr.top)) + 'px');
+    top = Math.min(top, lane);
+    bottom = Math.max(bottom, lane);
   }
+  if (top === Infinity) return;
 
   fan.style.setProperty('--trunk-top', top + 'px');
-  fan.style.setProperty('--trunk-height', (Math.max(0, bottom - top) + 1) + 'px');
+  fan.style.setProperty('--trunk-height', Math.max(0, bottom - top) + 'px');
 }
 
 function updateDirectLink() {
