@@ -10,9 +10,8 @@ log_level: info
 # Drop forwarded UDP to these destination ports on the intercept interface.
 # 443 forces QUIC/HTTP3 to fall back to TCP through the proxy. 0 = all UDP.
 # Traffic addressed to this host is never dropped.
-block_udp_ports: []
-# Drop every forwarded UDP packet (true/false):
-block_all_udp: false
+# Forwarded UDP: drop (default), direct, or a list of ports to drop.
+udp_mode: drop
 
 # Forwarded ICMP: direct (default), drop, or tunnel through WireGuard.
 # icmp_mode: direct

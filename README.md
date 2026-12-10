@@ -360,15 +360,17 @@ needs a route to the SOCKS5 provider.
 
 ### UDP blocking
 
-`block_udp_ports` drops forwarded UDP to the listed destination ports on the
-intercept interface:
+`udp_mode` controls forwarded UDP on the intercept interface:
 
 ```yaml
-block_udp_ports: [443]   # force QUIC/HTTP3 onto TCP through the proxy
-block_all_udp: false     # true drops every forwarded UDP packet
+udp_mode: drop      # default: drop every forwarded UDP packet
+udp_mode: direct    # pass all forwarded UDP
+udp_mode: [443]     # drop these ports (e.g. force QUIC onto TCP), pass the rest
 ```
 
-`0` is not a valid port; use `block_all_udp: true` to block everything.
+Traffic addressed to the host itself, the proxy's own WireGuard encapsulation
+and host-originated DNS are never affected. Dropping UDP prevents QUIC from
+bypassing the TCP-only proxy.
 
 `0` blocks all forwarded UDP. Traffic addressed to the host itself, the
 proxy's own WireGuard encapsulation and host-originated DNS are not affected.

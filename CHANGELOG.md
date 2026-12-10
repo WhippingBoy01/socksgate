@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.9.0] - 2026-12-11
+
+### Added
+- Hot configuration updates through the API for `log_level`,
+  `block_udp_ports`/`block_all_udp`, `sniff`, `relay.idle_timeout`, admin
+  token/read-only token/GUI, `icmp_mode` and `wireguard`. Only
+  `admin.listen`/TLS still needs a restart.
+- `make install-system`, which creates the service user, enables the unit and
+  restarts it (plain `make install` stays DESTDIR-safe for packaging).
+- An animation reference in the in-app documentation.
+- YAML syntax highlighting, inline error marking and separate Apply/Save
+  actions in the configuration editor.
+- Equal upstream/direct panels on the Flows page, each with its own filters
+  (including protocol, action and port for direct traffic).
+- WireGuard tunnels are reconciled at runtime: addresses, MTU, keys, peers and
+  policy routes are updated in place.
+
+### Changed
+- `tunnel_icmp` is replaced by `icmp_mode: direct|drop|tunnel` (breaking).
+- `block_udp_ports`/`block_all_udp` are replaced by
+  `udp_mode: drop|direct|[ports]` (breaking). The default is `drop`.
+- Default upstream `weight`/`priority` are omitted from the configuration
+  document.
+- Go 1.27.5 is required for the latest standard-library security fixes.
+
+### Fixed
+- Live UDP/ICMP updates failed because `Redirector` did not keep the UDP block
+  and datapath configuration map references.
+- Packet pulses started while the Overview tab was hidden and blinked at the
+  origin; accumulated activity is now animated when returning.
+- A duplicate `prevICMP` declaration broke the whole UI script.
+- The Flows viewport overflowed on narrow screens after the panel split.
+
 ## [0.8.0] - 2026-12-10
 
 ### Added

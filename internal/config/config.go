@@ -56,11 +56,12 @@ func (d Duration) MarshalYAML() (any, error) { return time.Duration(d).String(),
 type Config struct {
 	LogLevel string      `yaml:"log_level"`
 	Admin    AdminConfig `yaml:"admin"`
-	// BlockUDPPorts drops forwarded UDP to these destination ports on the
-	// intercept interface (e.g. 443 to force QUIC onto TCP). Port 0 = all.
-	BlockUDPPorts []uint16 `yaml:"block_udp_ports,omitempty"`
-	// BlockAllUDP drops every forwarded UDP packet.
-	BlockAllUDP bool `yaml:"block_all_udp,omitempty"`
+	// UDPMode controls forwarded UDP: "drop", "direct" or a list of ports to
+	// drop.
+	UDPMode UDPMode `yaml:"udp_mode"`
+	// LegacyUDPPorts/LegacyUDPAll only exist to explain the rename.
+	LegacyUDPPorts []uint16 `yaml:"block_udp_ports,omitempty"`
+	LegacyUDPAll   bool     `yaml:"block_all_udp,omitempty"`
 	// ICMPMode is "direct" (default), "drop" or "tunnel". Tunnel sends echo
 	// requests through WireGuard upstreams.
 	ICMPMode string `yaml:"icmp_mode,omitempty"`
@@ -80,6 +81,49 @@ type Config struct {
 	LegacySelection *BalancingConfig `yaml:"selection,omitempty"`
 	Health          HealthConfig     `yaml:"health"`
 	Relay           RelayConfig      `yaml:"relay"`
+}
+
+// UDPMode controls forwarded UDP traffic.
+type UDPMode struct {
+	// All drops every forwarded UDP packet.
+	All bool
+	// Ports are dropped while other UDP passes.
+	Ports []uint16
+}
+
+// UnmarshalYAML accepts "drop", "direct" or a list of ports.
+func (m *UDPMode) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Kind {
+	case yaml.ScalarNode:
+		switch node.Value {
+		case "drop":
+			m.All, m.Ports = true, nil
+		case "direct":
+			m.All, m.Ports = false, nil
+		default:
+			return fmt.Errorf("udp_mode %q is not drop/direct or a list of ports", node.Value)
+		}
+	case yaml.SequenceNode:
+		var ports []uint16
+		if err := node.Decode(&ports); err != nil {
+			return err
+		}
+		m.All, m.Ports = false, ports
+	default:
+		return fmt.Errorf("udp_mode must be drop, direct or a list of ports")
+	}
+	return nil
+}
+
+// MarshalYAML writes the compact form.
+func (m UDPMode) MarshalYAML() (any, error) {
+	if m.All {
+		return "drop", nil
+	}
+	if len(m.Ports) > 0 {
+		return m.Ports, nil
+	}
+	return "direct", nil
 }
 
 // ICMPModeValue returns the effective ICMP mode (empty means direct).
@@ -313,6 +357,7 @@ type RelayConfig struct {
 func Default() Config {
 	return Config{
 		LogLevel: "info",
+		UDPMode:  UDPMode{All: true},
 		Sniff: SniffConfig{
 			Enabled:  false,
 			Timeout:  Duration(100 * time.Millisecond),
@@ -445,9 +490,12 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	for _, port := range c.BlockUDPPorts {
+	if len(c.LegacyUDPPorts) > 0 || c.LegacyUDPAll {
+		return fmt.Errorf("block_udp_ports/block_all_udp were replaced by udp_mode: drop|direct|[ports]")
+	}
+	for _, port := range c.UDPMode.Ports {
 		if port == 0 {
-			return fmt.Errorf("block_udp_ports: 0 is not a port; use block_all_udp: true")
+			return fmt.Errorf("udp_mode: 0 is not a port")
 		}
 	}
 

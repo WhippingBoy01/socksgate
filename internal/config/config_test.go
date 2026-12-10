@@ -414,16 +414,35 @@ upstreams:
 	}
 }
 
-func TestBlockUDPPortsRejectsZero(t *testing.T) {
-	if _, err := Load([]byte(minimal + "block_udp_ports: [0]\n")); err == nil {
-		t.Fatal("expected 0 to be rejected")
-	}
-	cfg, err := Load([]byte(minimal + "block_all_udp: true\nblock_udp_ports: [443]\n"))
+func TestUDPMode(t *testing.T) {
+	cfg, err := Load([]byte(minimal))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.BlockAllUDP || len(cfg.BlockUDPPorts) != 1 {
-		t.Fatalf("unexpected config: %+v", cfg)
+	if !cfg.UDPMode.All || len(cfg.UDPMode.Ports) != 0 {
+		t.Fatalf("default udp mode = %+v, want drop all", cfg.UDPMode)
+	}
+
+	cfg, err = Load([]byte(minimal + "udp_mode: direct\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.UDPMode.All || len(cfg.UDPMode.Ports) != 0 {
+		t.Fatalf("direct mode = %+v", cfg.UDPMode)
+	}
+
+	cfg, err = Load([]byte(minimal + "udp_mode: [443, 53]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.UDPMode.All || len(cfg.UDPMode.Ports) != 2 || cfg.UDPMode.Ports[0] != 443 {
+		t.Fatalf("port mode = %+v", cfg.UDPMode)
+	}
+
+	for _, bad := range []string{"udp_mode: [0]\n", "udp_mode: nope\n", "block_udp_ports: [443]\n", "block_all_udp: true\n"} {
+		if _, err := Load([]byte(minimal + bad)); err == nil {
+			t.Errorf("expected %q to be rejected", bad)
+		}
 	}
 }
 

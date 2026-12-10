@@ -30,7 +30,7 @@ import (
 )
 
 // version is overridden at release time with -X main.version=...
-var version = "0.8.0"
+var version = "0.9.0"
 
 func main() { os.Exit(run()) }
 
@@ -122,8 +122,8 @@ func run() int {
 		InterceptIP:   interceptIP,
 		InterceptPort: interceptPort,
 		MaxFlows:      res.FlowEntries(),
-		BlockUDPPorts: cfg.BlockUDPPorts,
-		BlockAllUDP:   cfg.BlockAllUDP,
+		BlockUDPPorts: cfg.UDPMode.Ports,
+		BlockAllUDP:   cfg.UDPMode.All,
 		ICMPMode:      cfg.ICMPModeValue(),
 		LocalIPs:      localIPs,
 	})
@@ -132,7 +132,7 @@ func run() int {
 		return 1
 	}
 	defer redirector.Close()
-	logger.Info("eBPF redirect attached", "interface", iface.Name, "intercept", interceptAddr, "max_flows", res.FlowEntries(), "block_udp_ports", cfg.BlockUDPPorts)
+	logger.Info("eBPF redirect attached", "interface", iface.Name, "intercept", interceptAddr, "max_flows", res.FlowEntries(), "udp_mode", cfg.UDPMode)
 
 	metrics := socks.NewMetrics()
 	adminSettings := admin.NewSettings(cfg.Admin.Token, cfg.Admin.ReadonlyToken, cfg.Admin.GUIEnabled())

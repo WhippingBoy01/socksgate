@@ -105,8 +105,7 @@ route their traffic through the box; socksgate needs <code>CAP_BPF</code> +
   <tr><th>Section</th><th>Purpose</th></tr>
   <tr><td><code>log_level</code></td><td><code>debug</code>, <code>info</code>, <code>warn</code> or <code>error</code>.</td></tr>
   <tr><td><code>admin</code></td><td>Optional HTTP API/UI: <code>listen</code>, <code>token</code>, <code>readonly_token</code>, <code>gui</code>.</td></tr>
-  <tr><td><code>block_udp_ports</code></td><td>Drop forwarded UDP to these ports (e.g. <code>443</code> to force QUIC onto TCP).</td></tr>
-  <tr><td><code>block_all_udp</code></td><td>Drop every forwarded UDP packet (default false).</td></tr>
+  <tr><td><code>udp_mode</code></td><td><code>drop</code> (default), <code>direct</code> or a list of ports to drop (e.g. <code>[443]</code> to force QUIC onto TCP).</td></tr>
   <tr><td><code>icmp_mode</code></td><td><code>direct</code> (default), <code>drop</code> or <code>tunnel</code> (send echo requests through WireGuard upstreams).</td></tr>
   <tr><td><code>routing</code></td><td>Rules selecting upstream groups (see below).</td></tr>
   <tr><td><code>sniff</code></td><td>Recover SNI/Host: <code>enabled</code>, <code>timeout</code>, <code>max_bytes</code>.</td></tr>
