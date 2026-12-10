@@ -131,6 +131,9 @@ type ICMPPacket struct {
 	DestinationIP net.IP
 	// Data is the IPv4 packet starting at the IP header.
 	Data []byte
+	// Dropped is true when the packet was dropped rather than captured for
+	// tunneling.
+	Dropped bool
 }
 
 // Redirector owns the loaded eBPF collection and its TCX links.
@@ -306,18 +309,25 @@ func (r *Redirector) readICMPEvents() {
 		if pkt == nil {
 			continue
 		}
+		action := "tunnel"
+		if pkt.Dropped {
+			action = "blocked"
+		}
 		r.eventsMu.Lock()
 		r.events = append(r.events, packetSample{ts: monotonicNow(), ev: PacketEvent{
 			SourceIP:      pkt.SourceIP,
 			DestinationIP: pkt.DestinationIP,
 			Bytes:         uint16(len(pkt.Data)),
-			Action:        "tunnel",
+			Action:        action,
 			Protocol:      "icmp",
 		}})
 		if len(r.events) > udpEventMax {
 			r.events = r.events[len(r.events)-udpEventMax:]
 		}
 		r.eventsMu.Unlock()
+		if pkt.Dropped {
+			continue
+		}
 		select {
 		case r.icmpCh <- *pkt:
 		default: // relay is behind; drop rather than block the reader
@@ -339,6 +349,7 @@ func parseICMPEvent(raw []byte) *ICMPPacket {
 		SourceIP:      net.IPv4(raw[0], raw[1], raw[2], raw[3]),
 		DestinationIP: net.IPv4(raw[4], raw[5], raw[6], raw[7]),
 		Data:          data,
+		Dropped:       raw[10] == 0,
 	}
 }
 

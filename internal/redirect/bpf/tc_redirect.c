@@ -88,7 +88,8 @@ struct icmp_event {
 	__u32 saddr;
 	__u32 daddr;
 	__u16 len;
-	__u16 pad;
+	__u8 action; // 0 = dropped, 1 = captured for tunneling
+	__u8 pad;
 	__u8 data[128]; // IPv4 packet, starting at the IP header
 };
 
@@ -284,6 +285,7 @@ static __always_inline int handle_icmp(struct __sk_buff *skb, struct packet *p,
 	void *data_end = (void *)(long)skb->data_end;
 	__u32 daddr = p->ip->daddr;
 	__u32 avail;
+	__u8 action;
 
 	if (cfg->icmp_mode == 0)
 		return TC_ACT_OK;
@@ -295,12 +297,14 @@ static __always_inline int handle_icmp(struct __sk_buff *skb, struct packet *p,
 	icmp = (void *)(long)skb->data + p->l4_off;
 	if ((void *)(icmp + 8) > data_end)
 		return TC_ACT_OK;
+
 	if (cfg->icmp_mode == 2) {
-		stat_inc(STAT_ICMP_DROPPED);
-		return TC_ACT_SHOT;
+		action = 0;
+	} else {
+		if (icmp[0] != 8) // ICMP echo request
+			return TC_ACT_OK;
+		action = 1;
 	}
-	if (icmp[0] != 8) // ICMP echo request
-		return TC_ACT_OK;
 
 	avail = skb->len > sizeof(struct ethhdr) ? skb->len - sizeof(struct ethhdr) : 0;
 	if (avail > sizeof(ev.data))
@@ -311,11 +315,15 @@ static __always_inline int handle_icmp(struct __sk_buff *skb, struct packet *p,
 	ev.saddr = p->ip->saddr;
 	ev.daddr = p->ip->daddr;
 	ev.len = avail;
+	ev.action = action;
 	if (bpf_skb_load_bytes(skb, sizeof(struct ethhdr), ev.data, avail))
 		return TC_ACT_OK;
 
 	bpf_ringbuf_output(&icmp_events, &ev, sizeof(ev), 0);
-	stat_inc(STAT_ICMP_TUNNELED);
+	if (action)
+		stat_inc(STAT_ICMP_TUNNELED);
+	else
+		stat_inc(STAT_ICMP_DROPPED);
 	return TC_ACT_SHOT;
 }
 

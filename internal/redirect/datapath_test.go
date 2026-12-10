@@ -259,17 +259,40 @@ func TestTCDataPath(t *testing.T) {
 	if ret, _, err := ingress.Test(buildICMPPacket(clientIP, targetIP)); err != nil || ret != 0 {
 		t.Fatalf("ICMP before toggle: ret=%d err=%v, want TC_ACT_OK", ret, err)
 	}
+	icmpRB, err := ringbuf.NewReader(coll.Maps[mapICMPEvents])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer icmpRB.Close()
+
 	if err := rs.SetICMPMode("tunnel"); err != nil {
 		t.Fatal(err)
 	}
 	if ret, _, err := ingress.Test(buildICMPPacket(clientIP, targetIP)); err != nil || ret != 2 {
 		t.Fatalf("ICMP after toggle: ret=%d err=%v, want TC_ACT_SHOT", ret, err)
 	}
+	icmpRB.SetDeadline(time.Now().Add(2 * time.Second))
+	rec, err := icmpRB.Read()
+	if err != nil {
+		t.Fatalf("read tunnel ICMP event: %v", err)
+	}
+	if ev := parseICMPEvent(rec.RawSample); ev == nil || ev.Dropped {
+		t.Fatalf("tunnel event = %+v", ev)
+	}
+
 	if err := rs.SetICMPMode("drop"); err != nil {
 		t.Fatal(err)
 	}
 	if ret, _, err := ingress.Test(buildICMPPacket(clientIP, targetIP)); err != nil || ret != 2 {
 		t.Fatalf("ICMP in drop mode: ret=%d err=%v, want TC_ACT_SHOT", ret, err)
+	}
+	icmpRB.SetDeadline(time.Now().Add(2 * time.Second))
+	rec, err = icmpRB.Read()
+	if err != nil {
+		t.Fatalf("read dropped ICMP event: %v", err)
+	}
+	if ev := parseICMPEvent(rec.RawSample); ev == nil || !ev.Dropped {
+		t.Fatalf("drop event = %+v", ev)
 	}
 	if err := rs.SetICMPMode("direct"); err != nil {
 		t.Fatal(err)
