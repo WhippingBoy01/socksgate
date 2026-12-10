@@ -207,6 +207,24 @@ func TestTCDataPath(t *testing.T) {
 	if ev == nil || ev.Action != "blocked" || ev.DestinationPort != 443 || ev.SourcePort != 4444 {
 		t.Fatalf("UDP event = %+v", ev)
 	}
+
+	// Other IPv4 protocols are sampled into the same stream with their
+	// protocol name.
+	gre := buildGREPacket(clientIP, targetIP)
+	for i := 0; i < 64; i++ {
+		if _, _, err := ingress.Test(gre); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rb.SetDeadline(time.Now().Add(2 * time.Second))
+	record, err = rb.Read()
+	if err != nil {
+		t.Fatalf("read GRE event: %v", err)
+	}
+	greEvent, _ := parsePacketEvent(record.RawSample)
+	if greEvent == nil || greEvent.Protocol != "gre" {
+		t.Fatalf("GRE event = %+v", greEvent)
+	}
 	if st.UDPPassedBytes != 42 {
 		t.Errorf("UDP passed bytes = %d, want 42", st.UDPPassedBytes)
 	}
@@ -509,4 +527,19 @@ func TestICMPTunnelCapture(t *testing.T) {
 	if err != nil || ret != 0 {
 		t.Fatalf("local ICMP: ret=%d err=%v, want TC_ACT_OK", ret, err)
 	}
+}
+
+func buildGREPacket(srcIP, dstIP net.IP) []byte {
+	const ipLen, greLen = 20, 4
+	pkt := make([]byte, 14+ipLen+greLen)
+	binary.BigEndian.PutUint16(pkt[12:14], 0x0800)
+	ip := pkt[14 : 14+ipLen]
+	ip[0] = 0x45
+	binary.BigEndian.PutUint16(ip[2:4], ipLen+greLen)
+	ip[8] = 64
+	ip[9] = 47 // GRE
+	copy(ip[12:16], srcIP.To4())
+	copy(ip[16:20], dstIP.To4())
+	binary.BigEndian.PutUint16(ip[10:12], checksum(ip))
+	return pkt
 }

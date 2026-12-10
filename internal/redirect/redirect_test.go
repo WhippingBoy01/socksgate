@@ -107,3 +107,11 @@ func TestParseUDPEvent(t *testing.T) {
 		t.Errorf("ips = %v -> %v", ev.SourceIP, ev.DestinationIP)
 	}
 }
+
+func TestProtoName(t *testing.T) {
+	for n, want := range map[uint8]string{1: "icmp", 17: "udp", 47: "gre", 132: "sctp", 99: "ip 99"} {
+		if got := protoName(n); got != want {
+			t.Errorf("protoName(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

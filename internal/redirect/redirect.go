@@ -379,6 +379,35 @@ func (r *Redirector) PacketEvents(limit int) []PacketEvent {
 	return out
 }
 
+func protoName(n uint8) string {
+	switch n {
+	case 1:
+		return "icmp"
+	case 2:
+		return "igmp"
+	case 6:
+		return "tcp"
+	case 17:
+		return "udp"
+	case 47:
+		return "gre"
+	case 50:
+		return "esp"
+	case 51:
+		return "ah"
+	case 58:
+		return "icmpv6"
+	case 89:
+		return "ospf"
+	case 112:
+		return "vrrp"
+	case 132:
+		return "sctp"
+	default:
+		return fmt.Sprintf("ip %d", n)
+	}
+}
+
 func parsePacketEvent(raw []byte) (*PacketEvent, uint64) {
 	if len(raw) < udpEventSize {
 		return nil, 0
@@ -390,14 +419,7 @@ func parsePacketEvent(raw []byte) (*PacketEvent, uint64) {
 		DestinationPort: binary.BigEndian.Uint16(raw[18:20]),
 		Bytes:           binary.BigEndian.Uint16(raw[20:22]),
 	}
-	switch raw[23] {
-	case 17:
-		ev.Protocol = "udp"
-	case 1:
-		ev.Protocol = "icmp"
-	default:
-		ev.Protocol = fmt.Sprintf("ip %d", raw[23])
-	}
+	ev.Protocol = protoName(raw[23])
 	switch raw[22] {
 	case 0:
 		ev.Action = "blocked"

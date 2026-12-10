@@ -244,13 +244,12 @@ static __always_inline int parse_tcp(struct __sk_buff *skb, struct packet *p)
 
 // emit_udp records a UDP event. Blocked packets are always recorded; passed
 // packets are sampled 1:64 so bulk UDP stays cheap.
-static __always_inline void emit_udp(struct __sk_buff *skb, struct packet *p, __u8 action)
+static __always_inline void emit_packet(struct __sk_buff *skb, struct packet *p,
+					__u8 action, __u8 proto, __u16 sport, __u16 dport)
 {
 	__u32 zero = 0;
 	__u64 *counter = bpf_map_lookup_elem(&udp_sample_map, &zero);
 	struct udp_event ev = {};
-	struct udphdr *udp;
-	void *data_end = (void *)(long)skb->data_end;
 
 	if (!counter)
 		return;
@@ -258,20 +257,17 @@ static __always_inline void emit_udp(struct __sk_buff *skb, struct packet *p, __
 	if (action && (*counter & 63))
 		return;
 
-	udp = (void *)(long)skb->data + p->l4_off;
-	if ((void *)(udp + 1) > data_end)
-		return;
-
 	ev.ts = bpf_ktime_get_ns();
 	ev.saddr = p->ip->saddr;
 	ev.daddr = p->ip->daddr;
-	ev.sport = udp->source;
-	ev.dport = udp->dest;
+	ev.sport = sport;
+	ev.dport = dport;
 	ev.len = skb->len;
 	ev.action = action;
-	ev.proto = IPPROTO_UDP;
+	ev.proto = proto;
 
-	if (ev.dport == bpf_htons(53) || ev.sport == bpf_htons(53))
+	if ((dport == bpf_htons(53) || sport == bpf_htons(53)) &&
+	    p->l4_off + sizeof(struct udphdr) <= skb->len)
 		bpf_skb_load_bytes(skb, p->l4_off + sizeof(struct udphdr), ev.payload, sizeof(ev.payload));
 
 	bpf_ringbuf_output(&udp_events, &ev, sizeof(ev), 0);
@@ -336,11 +332,11 @@ static __always_inline int handle_udp(struct __sk_buff *skb, struct packet *p)
 	    bpf_map_lookup_elem(&udp_block_map, &any)) {
 		stat_inc(STAT_UDP_DROPPED);
 		stat_add(STAT_UDP_DROPPED_BYTES, skb->len);
-		emit_udp(skb, p, 0);
+		emit_packet(skb, p, 0, IPPROTO_UDP, udp->source, dport);
 		return TC_ACT_SHOT;
 	}
 	stat_add(STAT_UDP_PASSED_BYTES, skb->len);
-	emit_udp(skb, p, 1);
+	emit_packet(skb, p, 1, IPPROTO_UDP, udp->source, dport);
 	return TC_ACT_OK;
 }
 
@@ -404,6 +400,7 @@ int tc_ingress(struct __sk_buff *skb)
 	}
 	if (p.ip->protocol != IPPROTO_TCP) {
 		stat_add(STAT_OTHER_BYTES, skb->len);
+		emit_packet(skb, &p, 1, p.ip->protocol, 0, 0);
 		return TC_ACT_OK;
 	}
 
