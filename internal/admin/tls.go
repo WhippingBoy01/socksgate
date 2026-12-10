@@ -41,7 +41,7 @@ func selfSignedCert(dir string) (tls.Certificate, error) {
 	}
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]})
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
-	if os.WriteFile(certFile, certPEM, 0o644) == nil && os.WriteFile(keyFile, keyPEM, 0o600) == nil {
+	if os.WriteFile(certFile, certPEM, 0o644) == nil && os.WriteFile(keyFile, keyPEM, 0o600) == nil { // #nosec G306 -- certificate is public, key is 0600
 		return cert, nil
 	}
 	// Fall back to the in-memory certificate if the directory is read-only.

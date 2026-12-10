@@ -1,18 +1,41 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.0] - 2026-12-10
 
 ### Added
-- Optional ICMP tunneling through WireGuard (`tunnel_icmp`, default false)
-  with ICMP id remapping and a white drop explosion in the UI.
-
-### Added
-- Purple IPv6 and white ICMP packets in the upstream journey animation.
+- Optional ICMP tunneling through WireGuard (`tunnel_icmp`, default false):
+  echo requests are captured in eBPF, relayed through a healthy tunnel with
+  ICMP id remapping, and the reply is returned to the client with the target as
+  source.
+- Direct packet list on the Flows page with protocol, action and (for DNS) the
+  question name. It covers sampled UDP, captured ICMP and sampled other IPv4
+  protocols such as GRE, ESP, AH, IGMP, SCTP, OSPF and VRRP.
+- Admin HTTPS (TLS 1.2+) with an explicit certificate or an automatically
+  generated self-signed certificate, persisted across restarts. `admin.tls`
+  defaults to auto (HTTPS on non-loopback addresses).
+- Per-upstream top destination in the path view (only the most frequent
+  domain/IP is shown).
+- Journey animation improvements: a shared ingress/eBPF/intercept rail, full
+  journeys from the rail into the selected upstream, blue UDP, purple IPv6 and
+  white ICMP packets, a drop explosion at eBPF and a packet colour legend.
 
 ### Changed
+- `Recent UDP` is renamed to `direct`.
 - Upstream addresses are pinned IPv4-first.
 - Multi-address dial errors list every address failure, including IPv6.
 - Blocked UDP is no longer part of the direct card.
+- The direct card sits at the top of the upstream column and branches from
+  eBPF rather than the intercept trunk.
+
+### Fixed
+- `tunnel_icmp` was not passed to the eBPF datapath.
+- A duplicate `prevICMP` declaration broke the whole UI script.
+- The self-signed certificate was regenerated on every restart.
+- Trunk/stub alignment and antialiasing gaps in the path view.
+- "1 hits" / "1 dials" pluralization.
+
+### Security
+- The admin API can serve HTTPS; the self-signed private key is written 0600.
 
 ## [0.7.0] - 2026-12-10
 
