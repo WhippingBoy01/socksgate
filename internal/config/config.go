@@ -157,13 +157,23 @@ type UpstreamConfig struct {
 	// server to that interface, so the proxy is reached through the tunnel.
 	Interface string `yaml:"interface,omitempty"`
 	// Weight is the relative share when load balancing (default 1).
-	Weight int `yaml:"weight"`
+	Weight int `yaml:"weight,omitempty"`
 	// Priority groups upstreams: lower values are used first, higher values
 	// act as failover/fallback (default 0).
-	Priority int `yaml:"priority"`
+	Priority int `yaml:"priority,omitempty"`
 	// Group places the upstream in a routing group.
 	Group  string        `yaml:"group,omitempty"`
 	Health *HealthConfig `yaml:"health,omitempty"`
+}
+
+// MarshalYAML hides a weight that is equivalent to the default (1).
+func (u UpstreamConfig) MarshalYAML() (any, error) {
+	type plain UpstreamConfig
+	out := plain(u)
+	if out.Weight <= 1 {
+		out.Weight = 0
+	}
+	return out, nil
 }
 
 // WireGuardInterface returns the interface used by a wireguard upstream: the

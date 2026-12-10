@@ -376,6 +376,7 @@ func TestMarshalOmitsUnset(t *testing.T) {
 		"health: null", "enabled: null", `url: ""`, `interface: ""`,
 		`type: ""`, `group: ""`, `routing_fallback_group: ""`,
 		`token: ""`, `readonly_token: ""`, "mtu: 0", "listen_port: 0",
+		"weight:", "priority:",
 	} {
 		if strings.Contains(string(out), unwanted) {
 			t.Errorf("marshaled config still contains %q", unwanted)
@@ -393,5 +394,22 @@ func TestWireGuardUpstreamInterfaceDefaultsToName(t *testing.T) {
 	}
 	if _, err := Load([]byte("upstreams: [{name: this-name-is-too-long-for-an-interface, type: wireguard}]\n")); err == nil {
 		t.Fatal("expected an error for a too long derived interface name")
+	}
+}
+
+func TestMarshalKeepsExplicitWeight(t *testing.T) {
+	cfg, err := Load([]byte(`
+upstreams:
+  - {name: a, url: "socks5://h:1", weight: 3, priority: 2}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "weight: 3") || !strings.Contains(string(out), "priority: 2") {
+		t.Fatalf("explicit values were dropped:\n%s", out)
 	}
 }
