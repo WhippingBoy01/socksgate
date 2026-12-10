@@ -390,6 +390,14 @@ the client's real IP.
   defaults. A SOCKS5 upstream with
   `interface` set probes through that interface as well.
 
+### Relay
+
+`relay.dial_timeout` bounds one upstream connection attempt (TCP connect plus
+SOCKS negotiation, or the WireGuard dial); with `max_attempts` the total can be
+higher. `relay.idle_timeout` (default `0` = off) closes connections without
+traffic in either direction; a non-zero value disables the zero-copy `splice`
+fast path.
+
 ## Run
 
 ```sh

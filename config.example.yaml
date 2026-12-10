@@ -111,7 +111,9 @@ health:
   success_threshold: 2
 
 relay:
+  # Timeout for one upstream connection attempt (connect + SOCKS handshake).
   dial_timeout: 10s
+  # Close connections idle this long (0 = off; non-zero disables zero-copy).
   idle_timeout: 0s
 
 # Optional: let socksgate create and own the WireGuard interfaces itself.

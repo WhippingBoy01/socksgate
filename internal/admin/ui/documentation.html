@@ -227,6 +227,15 @@ upstreams:
       interval: 30s      # per-upstream override, other fields inherited
       timeout: 10s</code></pre>
 
+<h3>relay</h3>
+<p>Controls the userspace TCP relay between the intercepted client connection
+and the upstream.</p>
+<table>
+  <tr><th>Setting</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>dial_timeout</code></td><td>10s</td><td>Timeout for one upstream connection attempt: TCP connect plus SOCKS negotiation/CONNECT, or the WireGuard dial. With <code>max_attempts</code> the total can be higher.</td></tr>
+  <tr><td><code>idle_timeout</code></td><td>0s (off)</td><td>Close a relayed connection after this long without traffic in either direction. A non-zero value disables the zero-copy <code>splice</code> fast path.</td></tr>
+</table>
+
 <h2 id="api">API and web UI</h2>
 <p>Enable it with <code>admin.listen</code>. When <code>admin.token</code> is set, send
 <code>Authorization: Bearer &lt;token&gt;</code>. <code>admin.readonly_token</code> grants
