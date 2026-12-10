@@ -7,15 +7,50 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"math/big"
 	"net"
 	"os"
+	"path/filepath"
 	"time"
 )
 
-// selfSignedCert creates an in-memory certificate for this machine. It covers
-// localhost, the host name and every local interface address.
-func selfSignedCert() (tls.Certificate, error) {
+// selfSignedCert loads or creates a self-signed certificate. When dir is
+// writable the certificate is persisted there, so a browser exception keeps
+// working across restarts.
+func selfSignedCert(dir string) (tls.Certificate, error) {
+	if dir == "" {
+		return generateSelfSigned()
+	}
+	certFile := filepath.Join(dir, "selfsigned.crt")
+	keyFile := filepath.Join(dir, "selfsigned.key")
+	if cert, err := tls.LoadX509KeyPair(certFile, keyFile); err == nil {
+		if leaf, err := x509.ParseCertificate(cert.Certificate[0]); err == nil && time.Now().Before(leaf.NotAfter.Add(-24*time.Hour)) {
+			cert.Leaf = leaf
+			return cert, nil
+		}
+	}
+
+	cert, err := generateSelfSigned()
+	if err != nil {
+		return cert, err
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+	if err != nil {
+		return cert, nil
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]})
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	if os.WriteFile(certFile, certPEM, 0o644) == nil && os.WriteFile(keyFile, keyPEM, 0o600) == nil {
+		return cert, nil
+	}
+	// Fall back to the in-memory certificate if the directory is read-only.
+	return cert, nil
+}
+
+// generateSelfSigned creates an in-memory certificate for this machine. It
+// covers localhost, the host name and every local interface address.
+func generateSelfSigned() (tls.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return tls.Certificate{}, err

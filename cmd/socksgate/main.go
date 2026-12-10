@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
@@ -212,6 +213,12 @@ func run() int {
 			TLSCert:       cfg.Admin.TLSCert,
 			TLSKey:        cfg.Admin.TLSKey,
 			SelfSigned:    useTLS && cfg.Admin.TLSCert == "",
+			SelfSignedDir: func() string {
+				if useTLS && cfg.Admin.TLSCert == "" {
+					return filepath.Dir(*configPath)
+				}
+				return ""
+			}(),
 		})
 		runServer("admin listener", func() error { return adm.Serve(ctx, adminLn) })
 		logger.Info("admin listener ready", "addr", adminLn.Addr().String(), "gui", cfg.Admin.GUIEnabled(), "tls", useTLS, "self_signed", useTLS && cfg.Admin.TLSCert == "")

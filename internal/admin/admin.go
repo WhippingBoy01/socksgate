@@ -131,8 +131,10 @@ type Deps struct {
 	// TLSCert and TLSKey enable HTTPS when both are set.
 	TLSCert string
 	TLSKey  string
-	// SelfSigned generates an in-memory certificate when no cert/key is set.
+	// SelfSigned generates a certificate when no cert/key is set.
 	SelfSigned bool
+	// SelfSignedDir persists that certificate (empty = in-memory only).
+	SelfSignedDir string
 }
 
 // Server is the admin HTTP server.
@@ -211,7 +213,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 		err = srv.ServeTLS(ln, s.deps.TLSCert, s.deps.TLSKey)
 	case s.deps.SelfSigned:
-		cert, certErr := selfSignedCert()
+		cert, certErr := selfSignedCert(s.deps.SelfSignedDir)
 		if certErr != nil {
 			return fmt.Errorf("generate self-signed certificate: %w", certErr)
 		}
