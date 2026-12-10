@@ -228,6 +228,10 @@
     background: var(--bad);
     box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 55%, transparent);
   }
+  .path-dot.warn {
+    background: var(--warn);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 55%, transparent);
+  }
   .path-link {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 3px; flex: 1 1 44px; min-width: 36px; padding: 0 4px; color: var(--muted);
@@ -1347,7 +1351,7 @@ function ensurePathCards(list) {
     card.append(head, track, errEl);
     container.append(card);
 
-    state.path.set(u.name, { badge, group, tune, stats, dots, track, nodes, links, err: errEl, last: null, lastBytes: 0, lastTime: 0 });
+    state.path.set(u.name, { badge, group, tune, stats, dots, track, nodes, links, err: errEl, last: null, lastBytes: 0, lastTime: 0, lastChecks: null });
   }
 }
 
@@ -1400,13 +1404,27 @@ function refreshPath(animate) {
     p.last = total;
     p.lastBytes = bytes;
     p.lastTime = now;
-    p.track.style.setProperty('--travel', Math.max(0, p.track.scrollWidth - 14) + 'px');
 
+    const checks = (u.checks_ok || 0) + (u.checks_failed || 0);
+    const prevChecks = p.lastChecks;
+    p.lastChecks = checks;
+    const dataPulse = prev !== null && total > prev;
+    const healthPulse = prevChecks !== null && checks > prevChecks;
+
+    p.track.style.setProperty('--travel', Math.max(0, p.track.scrollWidth - 14) + 'px');
     for (const dot of p.dots) dot.classList.toggle('bad', !u.healthy);
-    if (animate && prev !== null && total > prev) {
-      const active = Math.min(p.dots.length, 1 + Math.floor(Math.log2(1 + rate / (128 * 1024))));
-      const duration = Math.max(0.45, Math.min(1.5, 1.5 - Math.log10(1 + rate / (64 * 1024)) * 0.15));
+
+    if (animate && (dataPulse || healthPulse)) {
+      const healthOnly = healthPulse && !dataPulse;
+      const active = healthOnly
+        ? 1
+        : Math.min(p.dots.length, 1 + Math.floor(Math.log2(1 + rate / (128 * 1024))));
+      const duration = healthOnly
+        ? 1.2
+        : Math.max(0.45, Math.min(1.5, 1.5 - Math.log10(1 + rate / (64 * 1024)) * 0.15));
+
       p.dots.forEach((dot, i) => {
+        dot.classList.toggle('warn', healthOnly);
         const on = i < active;
         if (on) {
           dot.style.animationDuration = duration.toFixed(2) + 's';
