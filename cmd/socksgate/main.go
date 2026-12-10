@@ -121,6 +121,7 @@ func run() int {
 		InterceptPort: interceptPort,
 		MaxFlows:      res.FlowEntries(),
 		BlockUDPPorts: cfg.BlockUDPPorts,
+		TunnelICMP:    cfg.TunnelICMP,
 		LocalIPs:      localIPs,
 	})
 	if err != nil {
