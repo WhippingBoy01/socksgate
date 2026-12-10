@@ -142,7 +142,7 @@ func (r *Runtime) Flows(limit int, filter redirect.FlowFilter) ([]redirect.Flow,
 func (r *Runtime) Status() admin.Status {
 	r.mu.Lock()
 	pool := r.pool
-	strategy := r.cfg.Selection.Strategy
+	strategy := r.cfg.Balancing.Strategy
 	r.mu.Unlock()
 
 	st := admin.Status{
@@ -311,9 +311,9 @@ func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec
 	}
 
 	return upstream.NewPool(endpoints, upstream.Options{
-		Strategy:       cfg.Selection.Strategy,
-		MaxAttempts:    cfg.Selection.MaxAttempts,
-		AllowUnhealthy: cfg.Selection.AllowUnhealthy,
+		Strategy:       cfg.Balancing.Strategy,
+		MaxAttempts:    cfg.Balancing.MaxAttempts,
+		AllowUnhealthy: cfg.Balancing.AllowUnhealthy,
 		DialTimeout:    cfg.Relay.DialTimeout.Std(),
 	}), nil
 }
@@ -332,7 +332,7 @@ func changedUpstreamSections(old, new *config.Config) []string {
 	if !reflect.DeepEqual(old.Upstreams, new.Upstreams) {
 		out = append(out, "upstreams")
 	}
-	if old.Selection != new.Selection {
+	if old.Balancing != new.Balancing {
 		out = append(out, "selection")
 	}
 	if !reflect.DeepEqual(old.Health, new.Health) {

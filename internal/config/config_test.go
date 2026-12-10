@@ -20,8 +20,8 @@ func TestDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Selection.Strategy != "weighted_random" || cfg.Selection.MaxAttempts != 3 {
-		t.Errorf("selection defaults = %+v", cfg.Selection)
+	if cfg.Balancing.Strategy != "weighted_random" || cfg.Balancing.MaxAttempts != 3 {
+		t.Errorf("selection defaults = %+v", cfg.Balancing)
 	}
 	if cfg.Health.Interval.Std() != 15*time.Second || cfg.Health.Probe != "tcp" {
 		t.Errorf("health defaults = %+v", cfg.Health)
@@ -54,7 +54,7 @@ upstreams:
     health:
       probe: connect
       target: 9.9.9.9:443
-selection:
+balancing:
   strategy: least_latency
   max_attempts: 2
 `
@@ -92,7 +92,7 @@ func TestSocks5ThroughInterface(t *testing.T) {
 upstreams:
   - {name: via-wg0, url: 'socks5://h:1080', interface: wg0}
   - {name: via-wg1, url: 'socks5://h:1080', interface: wg1}
-selection: {strategy: round_robin}
+balancing: {strategy: round_robin}
 `
 	cfg, err := Load([]byte(doc))
 	if err != nil {
@@ -116,7 +116,7 @@ func TestAdminTokens(t *testing.T) {
 func TestInvalidConfigs(t *testing.T) {
 	tests := map[string]string{
 		"no upstreams":           ``,
-		"bad strategy":           minimal + "selection: {strategy: random}",
+		"bad strategy":           minimal + "balancing: {strategy: random}",
 		"bad probe":              minimal + "health: {probe: ping}",
 		"duplicate upstream":     "upstreams: [{name: a, url: 'socks5://h:1'}, {name: a, url: 'socks5://h:2'}]",
 		"socks upstream no url":  "upstreams: [{name: a}]",

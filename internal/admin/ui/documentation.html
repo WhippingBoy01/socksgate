@@ -109,7 +109,7 @@ route their traffic through the box; socksgate needs <code>CAP_BPF</code> +
   <tr><td><code>sniff</code></td><td>Recover SNI/Host: <code>enabled</code>, <code>timeout</code>, <code>max_bytes</code>.</td></tr>
   <tr><td><code>wireguard</code></td><td>Tunnels owned and managed by socksgate.</td></tr>
   <tr><td><code>upstreams</code></td><td>SOCKS5 providers and/or WireGuard interfaces.</td></tr>
-  <tr><td><code>selection</code></td><td><code>strategy</code>, <code>max_attempts</code>, <code>allow_unhealthy</code>, <code>sticky_ttl</code>.</td></tr>
+  <tr><td><code>balancing</code></td><td>Strategy, retries and session affinity (see below).</td></tr>
   <tr><td><code>health</code></td><td>Probe interval, timeout, type, target and thresholds.</td></tr>
   <tr><td><code>relay</code></td><td><code>dial_timeout</code>, <code>idle_timeout</code>.</td></tr>
 </table>
@@ -151,10 +151,29 @@ visible; mark on the sender or an upstream firewall (a Cisco FTD works).</div>
 <p>Common fields: <code>weight</code> (weighted random share), <code>priority</code>
 (failover tier, lower first), <code>group</code> (routing group) and per-upstream
 <code>health</code> overrides.</p>
-<p>Selection strategies: <code>weighted_random</code>, <code>round_robin</code>,
-<code>least_latency</code> and <code>sticky</code> (one upstream per client IP for
-<code>sticky_ttl</code>). Failed dials are retried on other upstreams up to
-<code>max_attempts</code>.</p>
+<h3>Choosing an upstream</h3>
+<p>The <code>balancing</code> section decides which healthy upstream a new
+connection uses. Routing groups and priority tiers are applied first, so
+balancing only sees the candidates of the selected group and lowest priority
+tier.</p>
+<table>
+  <tr><th>Strategy</th><th>Behaviour</th><th>Use when</th></tr>
+  <tr><td><code>weighted_random</code> (default)</td><td>Random among candidates, proportional to <code>weight</code>.</td><td>You want proportional load over many connections.</td></tr>
+  <tr><td><code>round_robin</code></td><td>Cycles through candidates; <code>weight</code> is ignored.</td><td>You want an even, predictable rotation across tunnels.</td></tr>
+  <tr><td><code>least_latency</code></td><td>Picks the candidate with the lowest health-probe EWMA latency.</td><td>Some upstreams are consistently faster.</td></tr>
+  <tr><td><code>sticky</code></td><td>Keeps a client IP on one upstream for <code>sticky_ttl</code> (default 10m), then re-picks; the first pick uses weights.</td><td>Session consistency matters (logins, video, captchas).</td></tr>
+</table>
+<table>
+  <tr><th>Setting</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>max_attempts</code></td><td>3</td><td>How many distinct upstreams one connection may try before failing.</td></tr>
+  <tr><td><code>allow_unhealthy</code></td><td>false</td><td>Use unhealthy upstreams when no healthy one is left.</td></tr>
+  <tr><td><code>sticky_ttl</code></td><td>10m</td><td>Lifetime of a sticky assignment.</td></tr>
+</table>
+<pre><code>balancing:
+  strategy: sticky
+  sticky_ttl: 10m
+  max_attempts: 3
+  allow_unhealthy: false</code></pre>
 
 <h2 id="wireguard">WireGuard</h2>
 <p>socksgate can create and own the interfaces itself. Listed interfaces are deleted

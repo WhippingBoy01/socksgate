@@ -67,9 +67,11 @@ type Config struct {
 	RoutingFallbackGroup string           `yaml:"routing_fallback_group,omitempty"`
 	Sniff                SniffConfig      `yaml:"sniff"`
 	Upstreams            []UpstreamConfig `yaml:"upstreams"`
-	Selection            SelectionConfig  `yaml:"selection"`
-	Health               HealthConfig     `yaml:"health"`
-	Relay                RelayConfig      `yaml:"relay"`
+	Balancing            BalancingConfig  `yaml:"balancing"`
+	// LegacySelection only exists to explain the rename from `selection`.
+	LegacySelection *BalancingConfig `yaml:"selection,omitempty"`
+	Health          HealthConfig     `yaml:"health"`
+	Relay           RelayConfig      `yaml:"relay"`
 }
 
 // AdminConfig controls the optional HTTP API and web UI.
@@ -253,8 +255,8 @@ type HealthConfig struct {
 	SuccessThreshold int      `yaml:"success_threshold"`
 }
 
-// SelectionConfig controls how an upstream is chosen.
-type SelectionConfig struct {
+// BalancingConfig controls how an upstream is chosen.
+type BalancingConfig struct {
 	Strategy       string   `yaml:"strategy"` // weighted_random, round_robin, least_latency, sticky
 	MaxAttempts    int      `yaml:"max_attempts"`
 	AllowUnhealthy bool     `yaml:"allow_unhealthy"`
@@ -276,7 +278,7 @@ func Default() Config {
 			Timeout:  Duration(100 * time.Millisecond),
 			MaxBytes: 4096,
 		},
-		Selection: SelectionConfig{
+		Balancing: BalancingConfig{
 			Strategy:    "weighted_random",
 			MaxAttempts: 3,
 			StickyTTL:   Duration(10 * time.Minute),
@@ -453,15 +455,19 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("routing_fallback_group %q has no upstream", c.RoutingFallbackGroup)
 	}
 
-	switch c.Selection.Strategy {
+	if c.LegacySelection != nil {
+		return fmt.Errorf("`selection` was renamed to `balancing`")
+	}
+
+	switch c.Balancing.Strategy {
 	case "weighted_random", "round_robin", "least_latency", "sticky":
 	default:
-		return fmt.Errorf("selection.strategy %q is not one of weighted_random/round_robin/least_latency/sticky", c.Selection.Strategy)
+		return fmt.Errorf("balancing.strategy %q is not one of weighted_random/round_robin/least_latency/sticky", c.Balancing.Strategy)
 	}
-	if c.Selection.Strategy == "sticky" && c.Selection.StickyTTL.Std() <= 0 {
+	if c.Balancing.Strategy == "sticky" && c.Balancing.StickyTTL.Std() <= 0 {
 		return fmt.Errorf("selection.sticky_ttl must be positive when using the sticky strategy")
 	}
-	if c.Selection.MaxAttempts < 1 {
+	if c.Balancing.MaxAttempts < 1 {
 		return fmt.Errorf("selection.max_attempts must be at least 1")
 	}
 	if c.Relay.DialTimeout.Std() <= 0 {

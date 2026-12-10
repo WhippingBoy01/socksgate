@@ -310,7 +310,7 @@ upstreams:
   - {name: wireguard-3, type: wireguard, interface: wg2, weight: 1, priority: 0}
   - {name: wireguard-4, type: wireguard, interface: wg3, weight: 1, priority: 0}
   - {name: wireguard-5, type: wireguard, interface: wg4, weight: 1, priority: 0}
-selection:
+balancing:
   strategy: weighted_random
 health:
   probe: connect
@@ -348,7 +348,7 @@ upstreams:
   - {name: socks-via-wg0, url: 'socks5://USER:PASS@provider:1080', interface: wg0}
   - {name: socks-via-wg1, url: 'socks5://USER:PASS@provider:1080', interface: wg1}
   - {name: socks-via-wg2, url: 'socks5://USER:PASS@provider:1080', interface: wg2}
-selection:
+balancing:
   strategy: round_robin
 health:
   probe: socks5
@@ -372,15 +372,25 @@ proxy's own WireGuard encapsulation and host-originated DNS are not affected.
 This is useful to prevent QUIC from bypassing the TCP-only proxy and leaking
 the client's real IP.
 
-### Selection, failover and load balancing
+### Balancing, failover and load balancing
 
-- `weight` (default 1) controls the share in `weighted_random`.
+The `balancing` section decides which healthy upstream a new connection uses.
+Routing groups and priority tiers are applied first, so balancing only sees
+the candidates of the selected group and lowest priority tier.
+
+| Strategy | Behaviour | Use when |
+|---|---|---|
+| `weighted_random` (default) | Random among candidates, proportional to `weight`. | You want proportional load over many connections. |
+| `round_robin` | Cycles through candidates; `weight` is ignored. | You want an even, predictable rotation across tunnels. |
+| `least_latency` | Picks the candidate with the lowest health-probe EWMA latency. | Some upstreams are consistently faster. |
+| `sticky` | Keeps a client IP on one upstream for `sticky_ttl` (default 10m), then re-picks; the first pick uses weights. | Session consistency matters (logins, video, captchas). |
+
+- `weight` (default 1) only affects `weighted_random`.
 - `priority` (default 0) is a failover tier: lower values are used first, and
   higher tiers are only considered when all lower tiers are unhealthy.
-- `strategy`: `weighted_random`, `round_robin`, `least_latency` or `sticky`.
-  Sticky pins a client IP to one upstream for `sticky_ttl` (default 10
-  minutes), which keeps a session on one exit IP.
-- `max_attempts` retries a failed connection on other upstreams.
+- `max_attempts` (default 3) retries a failed connection on other upstreams.
+- `allow_unhealthy` (default false) uses unhealthy upstreams when none are left.
+- `sticky_ttl` (default 10m) is the sticky assignment lifetime.
 - Health checks run per upstream with hysteresis (`fail_threshold` /
   `success_threshold`), an EWMA latency and a short cooldown after a failed
   data connection. Probes: `tcp` (connect to the SOCKS port only), `socks5`
@@ -548,7 +558,7 @@ jq -Rs '{yaml: ., persist: true}' config.yaml | curl -s -X PUT \
 The config editor shows secrets redacted as `__SOCKSGATE_SECRET__`; submitting an
 unchanged placeholder restores the running secret. Saving writes the document
 back to the path socksgate was started with (mode 0600). Changes to
-`upstreams`, `selection`, `health` and `relay.dial_timeout` are hot-applied by
+`upstreams`, `balancing`, `health` and `relay.dial_timeout` are hot-applied by
 swapping the upstream pool; changes to `log_level`, `sniff`,
 `relay.idle_timeout` and `admin` need a restart.
 

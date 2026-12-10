@@ -151,7 +151,7 @@ upstreams:
     url: socks5://h:1
 `)
 	changed := mustConfig(t, `
-selection: {strategy: round_robin}
+balancing: {strategy: round_robin}
 health: {interval: 3s}
 relay: {dial_timeout: 4s}
 upstreams:
