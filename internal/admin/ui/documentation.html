@@ -296,6 +296,7 @@ browsers will warn.</p>
   <tr><td>Connections hang in one direction</td><td>Reverse-path filtering: <code>sysctl -w net.ipv4.conf.&lt;if&gt;.rp_filter=2</code>.</td></tr>
   <tr><td>QUIC bypasses the proxy</td><td>Set <code>block_udp_ports: [443]</code>, or clients will use UDP directly.</td></tr>
   <tr><td>IPv6 bypasses the proxy</td><td>The datapath is IPv4-only; disable IPv6 on the client network.</td></tr>
+  <tr><td>Forwarded UDP/ICMP disappears</td><td>The kernel needs <code>net.ipv4.ip_forward=1</code> for traffic that is not proxied. TCP through the proxy does not need it.</td></tr>
 </table>
 
 <h2 id="security">Security</h2>
