@@ -312,8 +312,8 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 	}
 
 	applied := []string{}
-	if !sameSlice(r.cfg.BlockUDPPorts, newCfg.BlockUDPPorts) && r.redirector != nil {
-		if err := r.redirector.UpdateUDPBlock(newCfg.BlockUDPPorts); err != nil {
+	if (!sameSlice(r.cfg.BlockUDPPorts, newCfg.BlockUDPPorts) || r.cfg.BlockAllUDP != newCfg.BlockAllUDP) && r.redirector != nil {
+		if err := r.redirector.UpdateUDPBlock(newCfg.BlockUDPPorts, newCfg.BlockAllUDP); err != nil {
 			return admin.UpdateResult{}, fmt.Errorf("update block_udp_ports: %w", err)
 		}
 		applied = append(applied, "block_udp_ports")

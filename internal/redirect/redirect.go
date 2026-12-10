@@ -95,9 +95,10 @@ type Config struct {
 	InterceptPort uint16
 	// MaxFlows overrides the flow table size (default 262144).
 	MaxFlows uint32
-	// BlockUDPPorts drops forwarded UDP to these destination ports. Port 0
-	// blocks all forwarded UDP.
+	// BlockUDPPorts drops forwarded UDP to these destination ports.
 	BlockUDPPorts []uint16
+	// BlockAllUDP drops every forwarded UDP packet.
+	BlockAllUDP bool
 	// TunnelICMP captures ICMP echo requests for the userspace relay, which
 	// sends them through WireGuard tunnels.
 	TunnelICMP bool
@@ -360,6 +361,11 @@ func (r *Redirector) readUDPEvents() {
 
 // SetTunnelICMP toggles ICMP capture in the eBPF datapath at runtime.
 func (r *Redirector) SetTunnelICMP(enabled bool) error {
+	return r.setConfigFlag(6, enabled)
+}
+
+// setConfigFlag flips one byte of the datapath configuration.
+func (r *Redirector) setConfigFlag(offset int, enabled bool) error {
 	if r.cfgMap == nil {
 		return errors.New("config map unavailable")
 	}
@@ -369,15 +375,15 @@ func (r *Redirector) SetTunnelICMP(enabled bool) error {
 		return err
 	}
 	if enabled {
-		value[6] = 1
+		value[offset] = 1
 	} else {
-		value[6] = 0
+		value[offset] = 0
 	}
 	return r.cfgMap.Update(key, value[:], ebpf.UpdateExist)
 }
 
-// UpdateUDPBlock replaces the set of blocked UDP destination ports at runtime.
-func (r *Redirector) UpdateUDPBlock(ports []uint16) error {
+// UpdateUDPBlock replaces the blocked UDP policy at runtime.
+func (r *Redirector) UpdateUDPBlock(ports []uint16, all bool) error {
 	if r.udpBlock == nil {
 		return errors.New("UDP block map unavailable")
 	}
@@ -403,7 +409,7 @@ func (r *Redirector) UpdateUDPBlock(ports []uint16) error {
 			return err
 		}
 	}
-	return nil
+	return r.setConfigFlag(7, all)
 }
 
 // UDPEvents returns the most recent sampled UDP events, newest first.
@@ -522,6 +528,9 @@ func configureMaps(coll *ebpf.Collection, cfg Config, ip4 net.IP) error {
 	binary.BigEndian.PutUint16(value[4:6], cfg.InterceptPort)
 	if cfg.TunnelICMP {
 		value[6] = 1
+	}
+	if cfg.BlockAllUDP {
+		value[7] = 1
 	}
 	if err := cfgMap.Put(uint32(0), value[:]); err != nil {
 		return fmt.Errorf("configure cfg_map: %w", err)

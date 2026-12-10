@@ -59,6 +59,8 @@ type Config struct {
 	// BlockUDPPorts drops forwarded UDP to these destination ports on the
 	// intercept interface (e.g. 443 to force QUIC onto TCP). Port 0 = all.
 	BlockUDPPorts []uint16 `yaml:"block_udp_ports,omitempty"`
+	// BlockAllUDP drops every forwarded UDP packet.
+	BlockAllUDP bool `yaml:"block_all_udp,omitempty"`
 	// TunnelICMP sends ICMP echo requests through WireGuard upstreams
 	// instead of letting the kernel handle them.
 	TunnelICMP bool `yaml:"tunnel_icmp,omitempty"`
@@ -430,6 +432,12 @@ func (c *Config) Validate() error {
 
 		if err := c.HealthFor(u).Validate(u.Name); err != nil {
 			return err
+		}
+	}
+
+	for _, port := range c.BlockUDPPorts {
+		if port == 0 {
+			return fmt.Errorf("block_udp_ports: 0 is not a port; use block_all_udp: true")
 		}
 	}
 

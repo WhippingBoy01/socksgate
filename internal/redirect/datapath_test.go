@@ -239,7 +239,7 @@ func TestTCDataPath(t *testing.T) {
 	}
 
 	// Blocked ports can be replaced while running.
-	if err := rs.UpdateUDPBlock([]uint16{53}); err != nil {
+	if err := rs.UpdateUDPBlock([]uint16{53}, false); err != nil {
 		t.Fatal(err)
 	}
 	if ret, _, err := ingress.Test(buildUDPPacket(clientIP, 4445, targetIP, 53)); err != nil || ret != 2 {
@@ -247,6 +247,12 @@ func TestTCDataPath(t *testing.T) {
 	}
 	if ret, _, err := ingress.Test(buildUDPPacket(clientIP, 4446, targetIP, 443)); err != nil || ret != 0 {
 		t.Fatalf("UDP/443 after update: ret=%d err=%v, want TC_ACT_OK", ret, err)
+	}
+	if err := rs.UpdateUDPBlock(nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if ret, _, err := ingress.Test(buildUDPPacket(clientIP, 4447, targetIP, 4443)); err != nil || ret != 2 {
+		t.Fatalf("UDP with block_all_udp: ret=%d err=%v, want TC_ACT_SHOT", ret, err)
 	}
 
 	// ICMP capture can be toggled at runtime.
@@ -449,7 +455,7 @@ func TestUDPBlockWildcard(t *testing.T) {
 		Interface:     "lo",
 		InterceptIP:   interceptIP,
 		InterceptPort: 15001,
-		BlockUDPPorts: []uint16{0},
+		BlockAllUDP:   true,
 		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
 	}, interceptIP); err != nil {
 		t.Fatal(err)

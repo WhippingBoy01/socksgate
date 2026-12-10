@@ -80,7 +80,7 @@ struct redirect_config {
 	__u32 intercept_ip;   // network byte order
 	__u16 intercept_port; // network byte order
 	__u8 tunnel_icmp;
-	__u8 pad;
+	__u8 block_all_udp;
 };
 
 // ICMP echo request captured for the userspace relay.
@@ -313,12 +313,12 @@ static __always_inline int handle_icmp(struct __sk_buff *skb, struct packet *p)
 
 // Drops forwarded UDP to configured ports (e.g. 443 to force QUIC onto TCP).
 // Traffic addressed to this host is never touched.
-static __always_inline int handle_udp(struct __sk_buff *skb, struct packet *p)
+static __always_inline int handle_udp(struct __sk_buff *skb, struct packet *p, struct redirect_config *cfg)
 {
 	void *data_end = (void *)(long)skb->data_end;
 	struct udphdr *udp;
 	__u32 daddr = p->ip->daddr;
-	__u16 dport, any = 0;
+	__u16 dport;
 
 	if (bpf_map_lookup_elem(&local_ip_map, &daddr))
 		return TC_ACT_OK;
@@ -328,8 +328,7 @@ static __always_inline int handle_udp(struct __sk_buff *skb, struct packet *p)
 		return TC_ACT_OK;
 
 	dport = udp->dest;
-	if (bpf_map_lookup_elem(&udp_block_map, &dport) ||
-	    bpf_map_lookup_elem(&udp_block_map, &any)) {
+	if (cfg->block_all_udp || bpf_map_lookup_elem(&udp_block_map, &dport)) {
 		stat_inc(STAT_UDP_DROPPED);
 		stat_add(STAT_UDP_DROPPED_BYTES, skb->len);
 		emit_packet(skb, p, 0, IPPROTO_UDP, udp->source, dport);
@@ -391,7 +390,7 @@ int tc_ingress(struct __sk_buff *skb)
 		return TC_ACT_OK;
 
 	if (p.ip->protocol == IPPROTO_UDP)
-		return handle_udp(skb, &p);
+		return handle_udp(skb, &p, cfg);
 	if (p.ip->protocol == IPPROTO_ICMP) {
 		if (cfg->tunnel_icmp && handle_icmp(skb, &p) == TC_ACT_SHOT)
 			return TC_ACT_SHOT;

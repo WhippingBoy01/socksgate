@@ -413,3 +413,16 @@ upstreams:
 		t.Fatalf("explicit values were dropped:\n%s", out)
 	}
 }
+
+func TestBlockUDPPortsRejectsZero(t *testing.T) {
+	if _, err := Load([]byte(minimal + "block_udp_ports: [0]\n")); err == nil {
+		t.Fatal("expected 0 to be rejected")
+	}
+	cfg, err := Load([]byte(minimal + "block_all_udp: true\nblock_udp_ports: [443]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.BlockAllUDP || len(cfg.BlockUDPPorts) != 1 {
+		t.Fatalf("unexpected config: %+v", cfg)
+	}
+}

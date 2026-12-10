@@ -11,6 +11,8 @@ log_level: info
 # 443 forces QUIC/HTTP3 to fall back to TCP through the proxy. 0 = all UDP.
 # Traffic addressed to this host is never dropped.
 block_udp_ports: []
+# Drop every forwarded UDP packet (true/false):
+block_all_udp: false
 
 # Send ICMP echo requests through WireGuard upstreams (default false).
 tunnel_icmp: false

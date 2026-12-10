@@ -123,6 +123,7 @@ func run() int {
 		InterceptPort: interceptPort,
 		MaxFlows:      res.FlowEntries(),
 		BlockUDPPorts: cfg.BlockUDPPorts,
+		BlockAllUDP:   cfg.BlockAllUDP,
 		TunnelICMP:    cfg.TunnelICMP,
 		LocalIPs:      localIPs,
 	})

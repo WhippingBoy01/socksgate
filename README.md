@@ -365,7 +365,10 @@ intercept interface:
 
 ```yaml
 block_udp_ports: [443]   # force QUIC/HTTP3 onto TCP through the proxy
+block_all_udp: false     # true drops every forwarded UDP packet
 ```
+
+`0` is not a valid port; use `block_all_udp: true` to block everything.
 
 `0` blocks all forwarded UDP. Traffic addressed to the host itself, the
 proxy's own WireGuard encapsulation and host-originated DNS are not affected.
