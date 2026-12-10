@@ -353,6 +353,31 @@ func latencyOr(ep *Endpoint) time.Duration {
 	return unknownLatency
 }
 
+// WireGuardInterfaces returns the interface names in use, healthy ones
+// first and without duplicates.
+func (p *Pool) WireGuardInterfaces() []string {
+	var healthy, all []string
+	seenHealthy := map[string]bool{}
+	seenAll := map[string]bool{}
+	for _, ep := range p.endpoints {
+		if ep.Interface == "" {
+			continue
+		}
+		if !seenAll[ep.Interface] {
+			seenAll[ep.Interface] = true
+			all = append(all, ep.Interface)
+		}
+		if ep.Healthy() && !seenHealthy[ep.Interface] {
+			seenHealthy[ep.Interface] = true
+			healthy = append(healthy, ep.Interface)
+		}
+	}
+	if len(healthy) > 0 {
+		return healthy
+	}
+	return all
+}
+
 // UpstreamGroup returns the routing group of the named upstream.
 func (p *Pool) UpstreamGroup(name string) string {
 	for _, ep := range p.endpoints {

@@ -12,6 +12,9 @@ log_level: info
 # Traffic addressed to this host is never dropped.
 block_udp_ports: []
 
+# Send ICMP echo requests through WireGuard upstreams (default false).
+tunnel_icmp: false
+
 admin:
   # Optional web UI and REST API. Empty listen disables it.
   listen: "127.0.0.1:9090"

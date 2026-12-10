@@ -442,3 +442,71 @@ func buildICMPPacket(srcIP, dstIP net.IP) []byte {
 	icmp[0] = 8 // echo request
 	return pkt
 }
+
+// TestICMPTunnelCapture checks that tunnel_icmp hands echo requests to
+// userspace and leaves local ICMP alone.
+func TestICMPTunnelCapture(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+	_ = rlimit.RemoveMemlock()
+
+	spec, err := ebpf.LoadCollectionSpecFromReader(bytes.NewReader(objectELF))
+	if err != nil {
+		t.Fatal(err)
+	}
+	coll, err := ebpf.NewCollection(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer coll.Close()
+
+	interceptIP := net.ParseIP("192.0.2.10").To4()
+	client := net.ParseIP("203.0.113.7").To4()
+	target := net.ParseIP("9.9.9.9").To4()
+	if err := configureMaps(coll, Config{
+		Interface:     "lo",
+		InterceptIP:   interceptIP,
+		InterceptPort: 15001,
+		TunnelICMP:    true,
+		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
+	}, interceptIP); err != nil {
+		t.Fatal(err)
+	}
+
+	ingress := coll.Programs[progIngress]
+	ret, _, err := ingress.Test(buildICMPPacket(client, target))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ret != 2 {
+		t.Fatalf("ret = %d, want TC_ACT_SHOT", ret)
+	}
+
+	rb, err := ringbuf.NewReader(coll.Maps[mapICMPEvents])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rb.Close()
+	rb.SetDeadline(time.Now().Add(2 * time.Second))
+	record, err := rb.Read()
+	if err != nil {
+		t.Fatalf("read ICMP event: %v", err)
+	}
+	got := parseICMPEvent(record.RawSample)
+	if got == nil {
+		t.Fatal("no event parsed")
+	}
+	if !got.SourceIP.Equal(client) || !got.DestinationIP.Equal(target) {
+		t.Fatalf("event = %v -> %v", got.SourceIP, got.DestinationIP)
+	}
+	if len(got.Data) < 21 || got.Data[9] != 1 || got.Data[20] != 8 {
+		t.Fatalf("payload is not an ICMP echo request: %v", got.Data[:min(len(got.Data), 24)])
+	}
+
+	// ICMP addressed to the host is never captured.
+	ret, _, err = ingress.Test(buildICMPPacket(client, interceptIP))
+	if err != nil || ret != 0 {
+		t.Fatalf("local ICMP: ret=%d err=%v, want TC_ACT_OK", ret, err)
+	}
+}

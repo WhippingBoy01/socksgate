@@ -21,6 +21,7 @@ import (
 	"socksgate/internal/admin"
 	"socksgate/internal/config"
 	"socksgate/internal/gateway"
+	"socksgate/internal/icmprelay"
 	"socksgate/internal/redirect"
 	"socksgate/internal/resources"
 	"socksgate/internal/sniff"
@@ -149,6 +150,17 @@ func run() int {
 	}
 
 	startDebugDump(ctx, redirector, logger)
+
+	if cfg.TunnelICMP {
+		relay, err := icmprelay.New(logger, runtime.Switcher().WireGuardInterfaces)
+		if err != nil {
+			logger.Error("start ICMP relay", "error", err)
+			return 1
+		}
+		defer relay.Close()
+		go relay.Run(ctx, redirector.ICMPPackets())
+		logger.Info("ICMP tunneling enabled", "note", "echo requests are sent through WireGuard")
+	}
 
 	var sniffOpts *sniff.Options
 	if cfg.Sniff.Enabled {

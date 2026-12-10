@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- Optional ICMP tunneling through WireGuard (`tunnel_icmp`, default false)
+  with ICMP id remapping and a white drop explosion in the UI.
+
+### Added
 - Purple IPv6 and white ICMP packets in the upstream journey animation.
 
 ### Changed

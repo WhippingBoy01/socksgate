@@ -180,6 +180,7 @@ func (r *Runtime) Status() admin.Status {
 				IPv6Bytes:         counters.IPv6Bytes,
 				OtherBytes:        counters.OtherBytes,
 				ICMPBytes:         counters.ICMPBytes,
+				ICMPTunneled:      counters.ICMPTunneled,
 			}
 		}
 	}
@@ -364,6 +365,9 @@ func restartRequiredFields(old, new *config.Config) []string {
 	}
 	if !sameSlice(old.BlockUDPPorts, new.BlockUDPPorts) {
 		out = append(out, "block_udp_ports")
+	}
+	if old.TunnelICMP != new.TunnelICMP {
+		out = append(out, "tunnel_icmp")
 	}
 	if !sameSlice(old.WireGuard, new.WireGuard) {
 		out = append(out, "wireguard")

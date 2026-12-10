@@ -27,6 +27,14 @@ func (s *Switcher) Swap(pool *Pool) { s.cur.Store(pool) }
 // Pool returns the current pool.
 func (s *Switcher) Pool() *Pool { return s.cur.Load() }
 
+// WireGuardInterfaces returns the interfaces of the current pool.
+func (s *Switcher) WireGuardInterfaces() []string {
+	if pool := s.cur.Load(); pool != nil {
+		return pool.WireGuardInterfaces()
+	}
+	return nil
+}
+
 // UpstreamGroup returns the routing group of an upstream in the current pool.
 func (s *Switcher) UpstreamGroup(name string) string {
 	if pool := s.cur.Load(); pool != nil {

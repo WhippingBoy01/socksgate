@@ -104,6 +104,7 @@ type EBPFStats struct {
 	IPv6Bytes         uint64 `json:"ipv6_bytes"`
 	OtherBytes        uint64 `json:"other_bytes"`
 	ICMPBytes         uint64 `json:"icmp_bytes"`
+	ICMPTunneled      uint64 `json:"icmp_tunneled"`
 }
 
 // ConfigDocument is the YAML configuration with secrets redacted.
@@ -614,6 +615,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"redirected\"} %d\n", e.RedirectedPackets)
 		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"egress\"} %d\n", e.EgressPackets)
 		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"udp_dropped\"} %d\n", e.UDPDropped)
+		fmt.Fprintf(&b, "socksgate_ebpf_packets_total{stage=\"icmp_tunneled\"} %d\n", e.ICMPTunneled)
 		b.WriteString("# HELP socksgate_ebpf_bypass_bytes_total Bytes that did not enter the upstream pool.\n# TYPE socksgate_ebpf_bypass_bytes_total counter\n")
 		fmt.Fprintf(&b, "socksgate_ebpf_bypass_bytes_total{reason=\"udp\"} %d\n", e.UDPPassedBytes)
 		fmt.Fprintf(&b, "socksgate_ebpf_bypass_bytes_total{reason=\"udp_blocked\"} %d\n", e.UDPDroppedBytes)

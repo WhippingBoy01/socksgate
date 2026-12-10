@@ -248,6 +248,10 @@
     background: var(--bad); box-shadow: 0 0 10px color-mix(in srgb, var(--bad) 70%, transparent);
     animation: journey-boom var(--duration, .9s) linear var(--delay, 0s) 1;
   }
+  .journey.boom.white {
+    background: #e5e7eb; box-shadow: 0 0 10px color-mix(in srgb, #e5e7eb 70%, transparent);
+  }
+  .journey.boom.white::after { border-color: #e5e7eb; }
   .journey.boom::after {
     content: ""; position: absolute; inset: -3px; border-radius: 50%;
     border: 1px solid var(--bad);
@@ -717,10 +721,12 @@ const state = {
   pathSig: '',
   bypassPackets: [],
   boomPackets: [],
+  whiteBoomPackets: [],
   ipv6Packets: [],
   icmpPackets: [],
   lastBypass: null,
   lastDrop: null,
+  lastICMPTunneled: null,
   lastIPv6: null,
   lastICMP: null,
   flows: [],
@@ -1383,16 +1389,26 @@ function ensureICMPPackets() {
   }
 }
 
-function launchBoom() {
-  ensureBoomPackets();
+function ensureWhiteBoomPackets() {
+  if (state.whiteBoomPackets.length) return;
+  for (let i = 0; i < 3; i++) {
+    const el = document.createElement('span');
+    el.className = 'journey';
+    $('journey-layer').append(el);
+    state.whiteBoomPackets.push(el);
+  }
+}
+
+function launchBoom(packets, cls) {
   const g = fanGeometry();
   if (!g) return;
-  state.boomPackets.forEach((el, i) => {
-    el.classList.remove('boom');
+  packets.forEach((el, i) => {
+    el.classList.remove('boom', 'white');
     el.style.setProperty('--drop-x', g.ebpfX + 'px');
     el.style.setProperty('--rail-y', g.railY + 'px');
     el.style.setProperty('--duration', (0.8 + i * 0.08).toFixed(2) + 's');
     el.style.setProperty('--delay', (i * 0.12).toFixed(2) + 's');
+    if (cls) el.classList.add(cls);
     void el.offsetWidth;
     el.classList.add('boom');
   });
@@ -1418,7 +1434,15 @@ function updateBypass(e) {
 
   const prevDrop = state.lastDrop;
   state.lastDrop = drop;
-  if (prevDrop !== null && drop > prevDrop) launchBoom();
+  if (prevDrop !== null && drop > prevDrop) { ensureBoomPackets(); launchBoom(state.boomPackets); }
+
+  const icmpTunneled = e ? e.icmp_tunneled || 0 : 0;
+  const prevICMP = state.lastICMPTunneled;
+  state.lastICMPTunneled = icmpTunneled;
+  if (prevICMP !== null && icmpTunneled > prevICMP) {
+    ensureWhiteBoomPackets();
+    launchBoom(state.whiteBoomPackets, 'white');
+  }
 
   const ipv6 = vals.ipv6;
   const prevIPv6 = state.lastIPv6;

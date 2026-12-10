@@ -339,6 +339,7 @@ components:
         ipv6_bytes: {type: integer}
         other_bytes: {type: integer}
         icmp_bytes: {type: integer}
+        icmp_tunneled: {type: integer}
     Flow:
       type: object
       properties:

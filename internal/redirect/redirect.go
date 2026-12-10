@@ -30,12 +30,13 @@ import (
 var objectELF []byte
 
 const (
-	mapFlow      = "flow_map"
-	mapConfig    = "cfg_map"
-	mapLocalIP   = "local_ip_map"
-	mapUDPBlock  = "udp_block_map"
-	mapUDPEvents = "udp_events"
-	mapStats     = "stats_map"
+	mapFlow       = "flow_map"
+	mapConfig     = "cfg_map"
+	mapLocalIP    = "local_ip_map"
+	mapUDPBlock   = "udp_block_map"
+	mapUDPEvents  = "udp_events"
+	mapICMPEvents = "icmp_events"
+	mapStats      = "stats_map"
 
 	progIngress = "tc_ingress"
 	progEgress  = "tc_egress"
@@ -58,6 +59,11 @@ const (
 	// dscpOffset locates the IPv4 DSCP byte in flow_value.
 	dscpOffset = 6
 
+	// struct icmp_event layout in tc_redirect.c.
+	icmpEventSize  = 140
+	icmpDataOffset = 12
+	icmpDataLen    = 128
+
 	// struct udp_event layout in tc_redirect.c.
 	udpEventSize          = 88
 	udpEventPayloadOffset = 24
@@ -74,6 +80,7 @@ const (
 	statIPv6Bytes       = 7
 	statOtherBytes      = 8
 	statICMPBytes       = 9
+	statICMPTunneled    = 10
 )
 
 // Config describes where intercepted traffic should be delivered.
@@ -91,6 +98,9 @@ type Config struct {
 	// BlockUDPPorts drops forwarded UDP to these destination ports. Port 0
 	// blocks all forwarded UDP.
 	BlockUDPPorts []uint16
+	// TunnelICMP captures ICMP echo requests for the userspace relay, which
+	// sends them through WireGuard tunnels.
+	TunnelICMP bool
 	// LocalIPs are all IPv4 addresses configured on this host. Traffic to
 	// them is never intercepted. InterceptIP is added automatically.
 	LocalIPs []net.IP
@@ -108,6 +118,15 @@ type Stats struct {
 	IPv6Bytes         uint64
 	OtherBytes        uint64
 	ICMPBytes         uint64
+	ICMPTunneled      uint64
+}
+
+// ICMPPacket is an ICMP echo request captured by the eBPF program.
+type ICMPPacket struct {
+	SourceIP      net.IP
+	DestinationIP net.IP
+	// Data is the IPv4 packet starting at the IP header.
+	Data []byte
 }
 
 // Redirector owns the loaded eBPF collection and its TCX links.
@@ -118,10 +137,13 @@ type Redirector struct {
 	flow    *ebpf.Map
 	stats   *ebpf.Map
 
-	udpReader *ringbuf.Reader
-	udpDone   chan struct{}
-	eventsMu  sync.Mutex
-	events    []udpSample
+	udpReader  *ringbuf.Reader
+	udpDone    chan struct{}
+	icmpReader *ringbuf.Reader
+	icmpDone   chan struct{}
+	icmpCh     chan ICMPPacket
+	eventsMu   sync.Mutex
+	events     []udpSample
 }
 
 // UDPEvent is a sampled UDP packet seen on the intercept interface.
@@ -191,6 +213,17 @@ func Attach(cfg Config) (*Redirector, error) {
 		return nil, err
 	}
 
+	icmpReader, err := ringbuf.NewReader(coll.Maps[mapICMPEvents])
+	if err != nil {
+		return nil, fmt.Errorf("open ICMP event ring buffer: %w", err)
+	}
+	closeICMP := true
+	defer func() {
+		if closeICMP {
+			icmpReader.Close()
+		}
+	}()
+
 	udpReader, err := ringbuf.NewReader(coll.Maps[mapUDPEvents])
 	if err != nil {
 		return nil, fmt.Errorf("open UDP event ring buffer: %w", err)
@@ -231,17 +264,60 @@ func Attach(cfg Config) (*Redirector, error) {
 
 	closeColl = false
 	closeReader = false
+	closeICMP = false
 	r := &Redirector{
-		coll:      coll,
-		ingress:   ingress,
-		egress:    egress,
-		flow:      coll.Maps[mapFlow],
-		stats:     coll.Maps[mapStats],
-		udpReader: udpReader,
-		udpDone:   make(chan struct{}),
+		coll:       coll,
+		ingress:    ingress,
+		egress:     egress,
+		flow:       coll.Maps[mapFlow],
+		stats:      coll.Maps[mapStats],
+		udpReader:  udpReader,
+		udpDone:    make(chan struct{}),
+		icmpReader: icmpReader,
+		icmpDone:   make(chan struct{}),
+		icmpCh:     make(chan ICMPPacket, 256),
 	}
 	go r.readUDPEvents()
+	go r.readICMPEvents()
 	return r, nil
+}
+
+// ICMPPackets streams captured ICMP echo requests to the relay.
+func (r *Redirector) ICMPPackets() <-chan ICMPPacket { return r.icmpCh }
+
+func (r *Redirector) readICMPEvents() {
+	defer close(r.icmpDone)
+	for {
+		record, err := r.icmpReader.Read()
+		if err != nil {
+			return
+		}
+		pkt := parseICMPEvent(record.RawSample)
+		if pkt == nil {
+			continue
+		}
+		select {
+		case r.icmpCh <- *pkt:
+		default: // relay is behind; drop rather than block the reader
+		}
+	}
+}
+
+func parseICMPEvent(raw []byte) *ICMPPacket {
+	if len(raw) < icmpEventSize {
+		return nil
+	}
+	n := int(binary.BigEndian.Uint16(raw[8:10]))
+	if n > icmpDataLen {
+		n = icmpDataLen
+	}
+	data := make([]byte, n)
+	copy(data, raw[icmpDataOffset:icmpDataOffset+n])
+	return &ICMPPacket{
+		SourceIP:      net.IPv4(raw[0], raw[1], raw[2], raw[3]),
+		DestinationIP: net.IPv4(raw[4], raw[5], raw[6], raw[7]),
+		Data:          data,
+	}
 }
 
 func (r *Redirector) readUDPEvents() {
@@ -348,6 +424,9 @@ func configureMaps(coll *ebpf.Collection, cfg Config, ip4 net.IP) error {
 	var value [configValueSize]byte
 	copy(value[0:4], ip4)
 	binary.BigEndian.PutUint16(value[4:6], cfg.InterceptPort)
+	if cfg.TunnelICMP {
+		value[6] = 1
+	}
 	if err := cfgMap.Put(uint32(0), value[:]); err != nil {
 		return fmt.Errorf("configure cfg_map: %w", err)
 	}
@@ -619,6 +698,9 @@ func (r *Redirector) Stats() (Stats, error) {
 	if s.ICMPBytes, err = read(statICMPBytes); err != nil {
 		return Stats{}, err
 	}
+	if s.ICMPTunneled, err = read(statICMPTunneled); err != nil {
+		return Stats{}, err
+	}
 	return s, nil
 }
 
@@ -631,6 +713,13 @@ func (r *Redirector) Close() error {
 		}
 		<-r.udpDone
 		r.udpReader = nil
+	}
+	if r.icmpReader != nil {
+		if err := r.icmpReader.Close(); err != nil {
+			errs = append(errs, err)
+		}
+		<-r.icmpDone
+		r.icmpReader = nil
 	}
 	if r.egress != nil {
 		errs = append(errs, r.egress.Close())

@@ -79,7 +79,17 @@ struct udp_event {
 struct redirect_config {
 	__u32 intercept_ip;   // network byte order
 	__u16 intercept_port; // network byte order
+	__u8 tunnel_icmp;
+	__u8 pad;
+};
+
+// ICMP echo request captured for the userspace relay.
+struct icmp_event {
+	__u32 saddr;
+	__u32 daddr;
+	__u16 len;
 	__u16 pad;
+	__u8 data[128]; // IPv4 packet, starting at the IP header
 };
 
 enum stat_idx {
@@ -93,6 +103,7 @@ enum stat_idx {
 	STAT_IPV6_BYTES,
 	STAT_OTHER_BYTES,
 	STAT_ICMP_BYTES,
+	STAT_ICMP_TUNNELED,
 	STAT_MAX,
 };
 
@@ -124,6 +135,12 @@ struct {
 	__type(key, __u32);
 	__type(value, __u64);
 } udp_sample_map SEC(".maps");
+
+// ICMP echo requests for the userspace relay.
+struct {
+	__uint(type, BPF_MAP_TYPE_RINGBUF);
+	__uint(max_entries, 1 << 18);
+} icmp_events SEC(".maps");
 
 // Sampled UDP events for userspace.
 struct {
@@ -259,6 +276,44 @@ static __always_inline void emit_udp(struct __sk_buff *skb, struct packet *p, __
 	bpf_ringbuf_output(&udp_events, &ev, sizeof(ev), 0);
 }
 
+// Captures ICMP echo requests for tunneling through WireGuard. Returns
+// TC_ACT_SHOT when the packet was handed to userspace.
+static __always_inline int handle_icmp(struct __sk_buff *skb, struct packet *p)
+{
+	__u8 *icmp;
+	struct icmp_event ev = {};
+	void *data_end = (void *)(long)skb->data_end;
+	__u32 daddr = p->ip->daddr;
+	__u32 avail;
+
+	if (bpf_map_lookup_elem(&local_ip_map, &daddr))
+		return TC_ACT_OK;
+
+	// ICMP header: type, code, checksum, then id/sequence. Only the type
+	// is needed here, and pulling in linux/icmp.h drags in libc headers.
+	icmp = (void *)(long)skb->data + p->l4_off;
+	if ((void *)(icmp + 8) > data_end)
+		return TC_ACT_OK;
+	if (icmp[0] != 8) // ICMP echo request
+		return TC_ACT_OK;
+
+	avail = skb->len > sizeof(struct ethhdr) ? skb->len - sizeof(struct ethhdr) : 0;
+	if (avail > sizeof(ev.data))
+		avail = sizeof(ev.data);
+	if (avail < 20) // the verifier rejects a possibly zero-length load
+		return TC_ACT_OK;
+
+	ev.saddr = p->ip->saddr;
+	ev.daddr = p->ip->daddr;
+	ev.len = avail;
+	if (bpf_skb_load_bytes(skb, sizeof(struct ethhdr), ev.data, avail))
+		return TC_ACT_OK;
+
+	bpf_ringbuf_output(&icmp_events, &ev, sizeof(ev), 0);
+	stat_inc(STAT_ICMP_TUNNELED);
+	return TC_ACT_SHOT;
+}
+
 // Drops forwarded UDP to configured ports (e.g. 443 to force QUIC onto TCP).
 // Traffic addressed to this host is never touched.
 static __always_inline int handle_udp(struct __sk_buff *skb, struct packet *p)
@@ -334,19 +389,22 @@ int tc_ingress(struct __sk_buff *skb)
 
 	stat_inc(STAT_INGRESS_PKTS);
 
-	if (p.ip->protocol == IPPROTO_UDP)
-		return handle_udp(skb, &p);
-	if (p.ip->protocol != IPPROTO_TCP) {
-		if (p.ip->protocol == IPPROTO_ICMP)
-			stat_add(STAT_ICMP_BYTES, skb->len);
-		else
-			stat_add(STAT_OTHER_BYTES, skb->len);
-		return TC_ACT_OK;
-	}
-
 	cfg = bpf_map_lookup_elem(&cfg_map, &zero);
 	if (!cfg)
 		return TC_ACT_OK;
+
+	if (p.ip->protocol == IPPROTO_UDP)
+		return handle_udp(skb, &p);
+	if (p.ip->protocol == IPPROTO_ICMP) {
+		if (cfg->tunnel_icmp && handle_icmp(skb, &p) == TC_ACT_SHOT)
+			return TC_ACT_SHOT;
+		stat_add(STAT_ICMP_BYTES, skb->len);
+		return TC_ACT_OK;
+	}
+	if (p.ip->protocol != IPPROTO_TCP) {
+		stat_add(STAT_OTHER_BYTES, skb->len);
+		return TC_ACT_OK;
+	}
 
 	daddr = p.ip->daddr;
 	saddr = p.ip->saddr;

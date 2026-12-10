@@ -58,6 +58,9 @@ type Config struct {
 	// BlockUDPPorts drops forwarded UDP to these destination ports on the
 	// intercept interface (e.g. 443 to force QUIC onto TCP). Port 0 = all.
 	BlockUDPPorts []uint16 `yaml:"block_udp_ports,omitempty"`
+	// TunnelICMP sends ICMP echo requests through WireGuard upstreams
+	// instead of letting the kernel handle them.
+	TunnelICMP bool `yaml:"tunnel_icmp,omitempty"`
 	// Routing selects upstream groups by source, destination, domain or port.
 	Routing []RouteConfig `yaml:"routing,omitempty"`
 	// WireGuard tunnels managed by socksgate (created and deleted by it).
@@ -407,6 +410,18 @@ func (c *Config) Validate() error {
 
 	if err := c.validateWireGuard(); err != nil {
 		return err
+	}
+
+	if c.TunnelICMP {
+		hasTunnel := len(c.WireGuard) > 0
+		for _, u := range c.Upstreams {
+			if u.Interface != "" {
+				hasTunnel = true
+			}
+		}
+		if !hasTunnel {
+			return fmt.Errorf("tunnel_icmp requires a wireguard upstream or a managed wireguard tunnel")
+		}
 	}
 
 	groups := make(map[string]bool)
