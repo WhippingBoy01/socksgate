@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -273,5 +274,19 @@ upstreams:
 	}
 	if snaps[0].PeerEndpoint != "198.51.100.7:51820" {
 		t.Fatalf("peer endpoint = %q", snaps[0].PeerEndpoint)
+	}
+}
+
+func TestPinAddresses(t *testing.T) {
+	ips := []net.IP{
+		net.ParseIP("2001:db8::1"),
+		net.ParseIP("192.0.2.1"),
+		net.ParseIP("192.0.2.1"),
+		net.ParseIP("2001:db8::2"),
+	}
+	got := pinAddresses(ips, "1080")
+	want := []string{"192.0.2.1:1080", "[2001:db8::1]:1080", "[2001:db8::2]:1080"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pinned = %v, want %v", got, want)
 	}
 }

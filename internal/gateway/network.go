@@ -177,20 +177,35 @@ func resolveAndGuardUpstreams(ctx context.Context, endpoints []*upstream.Endpoin
 		if net.ParseIP(host) != nil {
 			continue
 		}
-		addrs := make([]string, 0, len(ips))
-		seen := make(map[string]bool, len(ips))
-		for _, ip := range ips {
-			addr := net.JoinHostPort(ip.String(), portStr)
-			if !seen[addr] {
-				seen[addr] = true
-				addrs = append(addrs, addr)
-			}
-		}
+		addrs := pinAddresses(ips, portStr)
 		ep.PinAddresses(addrs)
 		logger.Info("upstream hostname resolved locally and pinned",
 			"upstream", ep.Name, "hostname", host, "addresses", addrs)
 	}
 	return nil
+}
+
+// pinAddresses orders IPv4 before IPv6 and removes duplicates. IPv4 is the
+// common working path, so an unreachable IPv6 address cannot eat the timeout.
+func pinAddresses(ips []net.IP, port string) []string {
+	var v4, v6 []string
+	seen := make(map[string]bool, len(ips))
+	add := func(dst *[]string, ip net.IP) {
+		addr := net.JoinHostPort(ip.String(), port)
+		if seen[addr] {
+			return
+		}
+		seen[addr] = true
+		*dst = append(*dst, addr)
+	}
+	for _, ip := range ips {
+		if ip.To4() != nil {
+			add(&v4, ip)
+		} else {
+			add(&v6, ip)
+		}
+	}
+	return append(v4, v6...)
 }
 
 // resolveHost performs the one-time bootstrap lookup of an upstream address.

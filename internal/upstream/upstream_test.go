@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -257,10 +258,15 @@ func TestDialServerRacesPinnedAddresses(t *testing.T) {
 }
 
 func TestDialServerAllAddressesFail(t *testing.T) {
-	ep := &Endpoint{Name: "dead", addrs: []string{deadAddr(t), deadAddr(t)}}
+	a, b := deadAddr(t), deadAddr(t)
+	ep := &Endpoint{Name: "dead", addrs: []string{a, b}}
 	start := time.Now()
-	if _, err := ep.dialServer(context.Background(), 2*time.Second); err == nil {
+	_, err := ep.dialServer(context.Background(), 2*time.Second)
+	if err == nil {
 		t.Fatal("expected all addresses to fail")
+	}
+	if !strings.Contains(err.Error(), a) || !strings.Contains(err.Error(), b) {
+		t.Fatalf("error does not mention both addresses: %v", err)
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("dial took %s, expected it to respect the timeout", elapsed)

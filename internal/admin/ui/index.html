@@ -242,6 +242,7 @@
   .journey.bad { background: var(--bad); box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 55%, transparent); }
   .journey.warn { background: var(--warn); box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 55%, transparent); }
   .journey.info { background: #38bdf8; box-shadow: 0 0 8px color-mix(in srgb, #38bdf8 55%, transparent); }
+  .journey.v6 { background: #c084fc; box-shadow: 0 0 8px color-mix(in srgb, #c084fc 55%, transparent); }
   .journey.boom {
     background: var(--bad); box-shadow: 0 0 10px color-mix(in srgb, var(--bad) 70%, transparent);
     animation: journey-boom var(--duration, .9s) linear var(--delay, 0s) 1;
@@ -321,6 +322,7 @@
   .pkt.bad { background: var(--bad); }
   .pkt.warn { background: var(--warn); }
   .pkt.info { background: #38bdf8; }
+  .pkt.v6 { background: #c084fc; }
   .path-error { margin-top: 8px; font: 12px var(--font-mono); color: var(--muted); }
   .bypass-card { margin-bottom: 10px; }
   .bypass-bar { display: flex; height: 8px; margin-top: 14px; border-radius: 999px; overflow: hidden; background: var(--panel-2); }
@@ -564,6 +566,7 @@
             <span class="item"><i class="pkt bad"></i>down</span>
             <span class="item"><i class="pkt warn"></i>health</span>
             <span class="item"><i class="pkt info"></i>udp</span>
+            <span class="item"><i class="pkt v6"></i>ipv6</span>
           </span>
           <span class="hint" id="upstreams-hint"></span>
         </div>
@@ -708,8 +711,10 @@ const state = {
   pathSig: '',
   bypassPackets: [],
   boomPackets: [],
+  ipv6Packets: [],
   lastBypass: null,
   lastDrop: null,
+  lastIPv6: null,
   flows: [],
   flowSort: { key: 'age', dir: 1 },
   history: new Map(),
@@ -1350,6 +1355,16 @@ function ensureBoomPackets() {
   }
 }
 
+function ensureIPv6Packets() {
+  if (state.ipv6Packets.length) return;
+  for (let i = 0; i < 3; i++) {
+    const el = document.createElement('span');
+    el.className = 'journey';
+    $('journey-layer').append(el);
+    state.ipv6Packets.push(el);
+  }
+}
+
 function launchBoom() {
   ensureBoomPackets();
   const g = fanGeometry();
@@ -1385,6 +1400,16 @@ function updateBypass(e) {
   const prevDrop = state.lastDrop;
   state.lastDrop = drop;
   if (prevDrop !== null && drop > prevDrop) launchBoom();
+
+  const ipv6 = vals.ipv6;
+  const prevIPv6 = state.lastIPv6;
+  state.lastIPv6 = ipv6;
+  if (prevIPv6 !== null && ipv6 > prevIPv6) {
+    ensureIPv6Packets();
+    const g6 = fanGeometry();
+    launchPackets(state.ipv6Packets, document.querySelector('.bypass-bar'), 2, 1.4, ['v6'],
+      g6 ? g6.ebpfX : undefined);
+  }
   $('bypass-total').textContent = total ? fmtBytes(total) + ' bypassed' : 'no bypassed traffic';
   for (const [key, id] of [['udp', 'bypass-udp'], ['ipv6', 'bypass-ipv6'], ['other', 'bypass-other']]) {
     $(id).textContent = fmtBytes(vals[key]);

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- Purple IPv6 packets in the upstream journey animation.
+
+### Changed
+- Upstream addresses are pinned IPv4-first.
+- Multi-address dial errors list every address failure, including IPv6.
+- Blocked UDP is no longer part of the direct card.
+
 ## [0.7.0] - 2026-12-10
 
 ### Added

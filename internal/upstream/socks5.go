@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -111,18 +112,21 @@ func (e *Endpoint) dialServer(ctx context.Context, timeout time.Duration) (net.C
 		}(i, addr)
 	}
 
-	var lastErr error
+	var errs []string
 	for range addrs {
 		res := <-results
 		if res.conn != nil {
 			return res.conn, nil
 		}
-		lastErr = res.err
+		if res.err != nil {
+			errs = append(errs, res.err.Error())
+		}
 	}
-	if lastErr == nil {
-		lastErr = errors.New("all upstream addresses failed")
+	if len(errs) == 0 {
+		return nil, errors.New("all upstream addresses failed")
 	}
-	return nil, lastErr
+	// Keep every address error: it shows whether IPv6, IPv4 or both failed.
+	return nil, fmt.Errorf("all upstream addresses failed: %s", strings.Join(errs, "; "))
 }
 
 // open dials the upstream and completes the SOCKS5 method negotiation.
