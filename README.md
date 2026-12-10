@@ -383,9 +383,11 @@ the client's real IP.
 - `max_attempts` retries a failed connection on other upstreams.
 - Health checks run per upstream with hysteresis (`fail_threshold` /
   `success_threshold`), an EWMA latency and a short cooldown after a failed
-  data connection. Probes: `tcp` (connect to the SOCKS port), `socks5`
-  (handshake), `connect` (full CONNECT to `target`). For WireGuard, `tcp` and
-  `connect` dial the probe target through the tunnel. A SOCKS5 upstream with
+  data connection. Probes: `tcp` (connect to the SOCKS port only), `socks5`
+  (handshake and auth), `connect` (full CONNECT to `target`). For WireGuard,
+  `tcp` and `connect` both dial the probe target through the tunnel. An
+  upstream's own `health:` block overrides individual fields of the global
+  defaults. A SOCKS5 upstream with
   `interface` set probes through that interface as well.
 
 ## Run

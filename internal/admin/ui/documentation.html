@@ -179,15 +179,34 @@ is enabled by default: socksgate installs a default route in its own table plus 
 <h2 id="health">Health checks</h2>
 <p>Every upstream is probed independently. The result feeds upstream selection,
 the <code>healthy</code>/<code>unhealthy</code> badge and <code>/readyz</code>.</p>
+
+<p>The top-level <code>health</code> block sets the defaults. An upstream may
+carry its own <code>health</code> block; it is merged field by field over the
+defaults, so only the fields you set are overridden. That separate section is
+therefore an override for that upstream, not a second checker.</p>
+
 <table>
   <tr><th>Setting</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>enabled</code></td><td>true</td><td>Set <code>false</code> to disable probing (globally or for one upstream).</td></tr>
   <tr><td><code>interval</code></td><td>15s</td><td>Time between probes.</td></tr>
   <tr><td><code>timeout</code></td><td>5s</td><td>Per-probe timeout.</td></tr>
-  <tr><td><code>probe</code></td><td>tcp</td><td><code>tcp</code> connects to the SOCKS port, <code>socks5</code> completes method negotiation, <code>connect</code> performs a full CONNECT to <code>target</code>.</td></tr>
-  <tr><td><code>target</code></td><td>9.9.9.9:443</td><td>Destination for the <code>connect</code> probe. WireGuard upstreams always dial the target through the tunnel.</td></tr>
+  <tr><td><code>probe</code></td><td>tcp</td><td>See “Probe types”.</td></tr>
+  <tr><td><code>target</code></td><td>9.9.9.9:443</td><td>Destination for the <code>connect</code> probe and for WireGuard probes.</td></tr>
   <tr><td><code>fail_threshold</code></td><td>3</td><td>Consecutive failures before an upstream is marked unhealthy.</td></tr>
   <tr><td><code>success_threshold</code></td><td>2</td><td>Consecutive successes before it is healthy again.</td></tr>
 </table>
+
+<h3>Probe types</h3>
+<table>
+  <tr><th>Probe</th><th>Verifies</th></tr>
+  <tr><td><code>tcp</code></td><td>Only that the upstream's TCP port accepts a connection. Cheapest, but it checks neither SOCKS authentication nor internet reachability.</td></tr>
+  <tr><td><code>socks5</code></td><td>TCP connection plus SOCKS5 method negotiation and username/password authentication (when configured). It does not CONNECT anywhere.</td></tr>
+  <tr><td><code>connect</code></td><td>The full path: connect, authenticate and CONNECT to <code>target</code>. The most representative check – it proves the proxy can reach a destination.</td></tr>
+</table>
+<p>WireGuard upstreams have no SOCKS port: for them both <code>tcp</code> and
+<code>connect</code> dial <code>target</code> through the tunnel
+(<code>socks5</code> is rejected for WireGuard).</p>
+
 <p>Probe latency is smoothed into an EWMA, shown in the UI and used by the
 <code>least_latency</code> strategy. A failed data connection also puts the
 upstream into a short cooldown. Unhealthy upstreams are skipped; when every
@@ -205,7 +224,8 @@ upstreams:
   - name: residential
     url: socks5://user:pass@provider:1080
     health:
-      interval: 30s      # per-upstream override</code></pre>
+      interval: 30s      # per-upstream override, other fields inherited
+      timeout: 10s</code></pre>
 
 <h2 id="api">API and web UI</h2>
 <p>Enable it with <code>admin.listen</code>. When <code>admin.token</code> is set, send
