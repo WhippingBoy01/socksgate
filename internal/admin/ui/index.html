@@ -200,12 +200,34 @@
   .empty td { color: var(--muted); text-align: center; padding: 26px 14px; }
 
   .path-list { display: grid; gap: 10px; }
-  .path-fanout { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 20px; align-items: stretch; }
-  .path-shared { display: flex; flex-direction: column; justify-content: center; gap: 8px; }
-  .path-shared { position: relative; }
-  .path-shared .path-node { background: var(--panel); }
+  .path-fanout {
+    position: relative; display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0; align-items: stretch;
+    --rail-node: 240px; --rail-bus: 252px;
+  }
+  @media (max-width: 1100px) {
+    .path-fanout { --rail-node: 170px; --rail-bus: 182px; }
+  }
+  .path-shared {
+    position: relative; display: flex; flex-direction: column;
+    justify-content: center; align-items: flex-start; gap: 10px;
+  }
+  .path-shared .path-node {
+    position: relative; z-index: 1;
+    width: var(--rail-node); max-width: 70%; background: var(--panel);
+  }
+  .path-shared .path-node::after {
+    content: ""; position: absolute; top: 50%; height: 1px;
+    left: 100%; width: calc(var(--rail-bus) - var(--rail-node));
+    background: var(--border-strong);
+  }
+  .path-shared::before {
+    content: ""; position: absolute; left: var(--rail-bus); top: 0; bottom: 0;
+    width: 1px; background: var(--border-strong);
+  }
   .rail-packet {
-    position: absolute; left: 50%; top: 0; z-index: 2;
+    position: absolute; left: var(--rail-bus); top: 0; z-index: 2;
     width: 14px; height: 9px; margin-left: -7px; margin-top: -4.5px;
     border-radius: 2px; background: var(--accent); opacity: 0; pointer-events: none;
     box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
@@ -223,16 +245,30 @@
     85% { opacity: 1; }
     100% { transform: translateY(var(--rail-travel, 0px)); opacity: 0; }
   }
-  .path-cards-wrap { position: relative; display: flex; flex-direction: column; justify-content: center; }
+  .path-fanout::after {
+    content: ""; position: absolute; top: 50%; height: 1px;
+    left: var(--rail-bus); width: max(0px, calc(50% - var(--rail-bus)));
+    background: var(--border-strong);
+  }
+  .path-cards-wrap {
+    position: relative; display: flex; flex-direction: column;
+    justify-content: center; padding-left: 16px;
+  }
   .path-cards-wrap::before {
-    content: ""; position: absolute; left: -14px; top: 18px; bottom: 18px;
+    content: ""; position: absolute; left: 0; top: 18px; bottom: 18px;
     width: 1px; background: var(--border-strong);
   }
   .path-branch { position: relative; }
   .path-branch::before {
-    content: ""; position: absolute; left: -14px; top: 26px;
-    width: 14px; height: 1px; background: var(--border-strong);
+    content: ""; position: absolute; left: -16px; top: 28px;
+    width: 16px; height: 1px; background: var(--border-strong);
   }
+  .path-track::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 50%;
+    height: 1px; background: var(--border-strong);
+  }
+  .path-track .path-node { position: relative; z-index: 1; }
+  .path-track .path-dot { z-index: 2; }
   .path-node.dest { min-width: 160px; text-align: left; }
   .path-node.dest .s {
     white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.4;
