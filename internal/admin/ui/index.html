@@ -213,7 +213,8 @@
     height: 1px; background: var(--border-strong);
   }
   .path-fanout::before {
-    content: ""; position: absolute; left: 50%; top: 28px; bottom: 18px;
+    content: ""; position: absolute; left: 50%;
+    top: var(--trunk-top, 28px); height: var(--trunk-height, 0);
     width: 1px; background: var(--border-strong);
   }
   .journey-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
@@ -1461,6 +1462,19 @@ function fanGeometry() {
   };
 }
 
+function updateTrunk() {
+  const fan = document.querySelector('.path-fanout');
+  const cards = $('path-cards');
+  if (!fan || !cards || !cards.children.length) return;
+  const fr = fan.getBoundingClientRect();
+  const first = cards.children[0].getBoundingClientRect();
+  const last = cards.children[cards.children.length - 1].getBoundingClientRect();
+  const top = first.top + 28 - fr.top;
+  const bottom = last.top + 28 - fr.top;
+  fan.style.setProperty('--trunk-top', top + 'px');
+  fan.style.setProperty('--trunk-height', Math.max(0, bottom - top) + 'px');
+}
+
 function updateDirectLink() {
   const link = $('direct-link');
   const g = fanGeometry();
@@ -1513,6 +1527,7 @@ function refreshPath(animate) {
   ensurePathCards(list);
   const ingress = $('flow-ingress');
   if (ingress) ingress.textContent = state.interface || 'ingress';
+  updateTrunk();
   updateDirectLink();
   const hint = $('upstreams-hint');
   if (hint) {
