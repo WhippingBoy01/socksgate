@@ -288,7 +288,7 @@
   .pkt.bad { background: var(--bad); }
   .pkt.warn { background: var(--warn); }
   .path-error { margin-top: 8px; font: 12px var(--font-mono); color: var(--muted); }
-  .bypass-card { margin-top: 10px; }
+  .bypass-card { margin-bottom: 10px; }
   .bypass-bar { display: flex; height: 8px; margin-top: 14px; border-radius: 999px; overflow: hidden; background: var(--panel-2); }
   .bypass-bar .seg { height: 100%; width: 0; transition: width .3s ease; }
   .seg.udp, .sw.udp { background: #38bdf8; }
@@ -541,13 +541,13 @@
           <div class="path-node shared"><span data-type-icon="intercept"></span><div class="t">intercept</div><div class="s">listener</div></div>
         </div>
         <div class="path-cards-wrap">
-          <div id="path-cards" class="path-list"></div>
       <div class="card path-branch bypass-card">
         <div class="path-head">
           <span class="path-name">direct</span>
           <span class="badge idle">bypass</span>
           <span class="path-stats mono muted" id="bypass-total">-</span>
         </div>
+          <div id="path-cards" class="path-list"></div>
         <div class="bypass-bar" aria-hidden="true">
           <span id="bypass-seg-udp" class="seg udp"></span>
           <span id="bypass-seg-drop" class="seg drop"></span>
