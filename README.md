@@ -643,6 +643,28 @@ No source code was copied from these projects. socksgate is built with:
 - [gopkg.in/yaml.v3](https://pkg.go.dev/gopkg.in/yaml.v3) (MIT/Apache-2.0) – configuration parsing.
 - The Linux kernel's TC/eBPF and `/proc` interfaces.
 
+### Releasing
+
+The project follows Semantic Versioning with annotated `vX.Y.Z` tags.
+
+- **patch** (`0.6.x`): bug fixes and internal changes only.
+- **minor** (`0.x.0`): new features; before 1.0 a minor release may also
+  contain breaking changes (call them out under Changed/Removed).
+- **major** (`1.0.0`): when the configuration format and API are declared
+  stable.
+
+Checklist:
+
+1. Move `[Unreleased]` entries in `CHANGELOG.md` to `[X.Y.Z] - YYYY-MM-DD`.
+2. Set `var version` in `cmd/socksgate/main.go` and `info.version` in
+   `internal/admin/openapi.yaml` (the release workflow overrides the binary
+   version with the tag).
+3. Run `make test` and `make test-ebpf` (or wait for CI).
+4. Commit `release: vX.Y.Z`, push and wait for CI to pass.
+5. `git tag -a vX.Y.Z -m "socksgate X.Y.Z" && git push origin vX.Y.Z` –
+   the release workflow builds linux/amd64+arm64 binaries, checksums, the
+   SBOM and the provenance attestation.
+
 ## License
 
 MIT – see [LICENSE](LICENSE).
