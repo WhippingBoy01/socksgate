@@ -1701,21 +1701,14 @@ function refreshPath(animate) {
       ' ↓' + fmtBytes(u.bytes_down || 0) + ' · ' + intFmt.format(u.dials || 0) + (u.dials === 1 ? ' dial' : ' dials');
 
     const dest = p.nodes[p.nodes.length - 1];
-    const tops = (u.top_destinations || []).slice(0, 3);
+    const top = (u.top_destinations || [])[0];
     dest.sub.replaceChildren();
-    if (!tops.length) {
+    if (!top) {
       dest.title.textContent = 'destination';
       dest.sub.textContent = 'no data yet';
     } else {
-      dest.title.textContent = tops[0].name;
-      const hits = document.createElement('div');
-      hits.textContent = intFmt.format(tops[0].count) + (tops[0].count === 1 ? ' hit' : ' hits');
-      dest.sub.append(hits);
-      for (const d of tops.slice(1)) {
-        const row = document.createElement('div');
-        row.textContent = d.name + ' · ' + intFmt.format(d.count);
-        dest.sub.append(row);
-      }
+      dest.title.textContent = top.name;
+      dest.sub.textContent = intFmt.format(top.count) + (top.count === 1 ? ' hit' : ' hits');
     }
 
     for (const hop of p.links) hop.textContent = '';
