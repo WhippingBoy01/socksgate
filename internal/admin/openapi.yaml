@@ -338,6 +338,7 @@ components:
         udp_dropped_bytes: {type: integer}
         ipv6_bytes: {type: integer}
         other_bytes: {type: integer}
+        icmp_bytes: {type: integer}
     Flow:
       type: object
       properties:

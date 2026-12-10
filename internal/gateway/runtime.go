@@ -179,6 +179,7 @@ func (r *Runtime) Status() admin.Status {
 				UDPDroppedBytes:   counters.UDPDroppedBytes,
 				IPv6Bytes:         counters.IPv6Bytes,
 				OtherBytes:        counters.OtherBytes,
+				ICMPBytes:         counters.ICMPBytes,
 			}
 		}
 	}

@@ -179,6 +179,10 @@ func TestTCDataPath(t *testing.T) {
 	if ret, _, err := ingress.Test(ipv6); err != nil || ret != 0 {
 		t.Fatalf("IPv6: ret=%d err=%v, want TC_ACT_OK", ret, err)
 	}
+	icmp := buildICMPPacket(clientIP, targetIP)
+	if ret, _, err := ingress.Test(icmp); err != nil || ret != 0 {
+		t.Fatalf("ICMP: ret=%d err=%v, want TC_ACT_OK", ret, err)
+	}
 	rs := &Redirector{flow: flow, stats: coll.Maps[mapStats]}
 	st, err := rs.Stats()
 	if err != nil {
@@ -211,6 +215,9 @@ func TestTCDataPath(t *testing.T) {
 	}
 	if st.IPv6Bytes != uint64(len(ipv6)) {
 		t.Errorf("IPv6 bytes = %d, want %d", st.IPv6Bytes, len(ipv6))
+	}
+	if st.ICMPBytes != uint64(len(icmp)) {
+		t.Errorf("ICMP bytes = %d, want %d", st.ICMPBytes, len(icmp))
 	}
 
 	egress := coll.Programs[progEgress]
@@ -417,4 +424,21 @@ func TestUDPBlockWildcard(t *testing.T) {
 	if ret != 2 {
 		t.Fatalf("wildcard block: ret=%d, want TC_ACT_SHOT", ret)
 	}
+}
+
+func buildICMPPacket(srcIP, dstIP net.IP) []byte {
+	const ipLen, icmpLen = 20, 8
+	pkt := make([]byte, 14+ipLen+icmpLen)
+	binary.BigEndian.PutUint16(pkt[12:14], 0x0800)
+	ip := pkt[14 : 14+ipLen]
+	ip[0] = 0x45
+	binary.BigEndian.PutUint16(ip[2:4], ipLen+icmpLen)
+	ip[8] = 64
+	ip[9] = 1 // ICMP
+	copy(ip[12:16], srcIP.To4())
+	copy(ip[16:20], dstIP.To4())
+	binary.BigEndian.PutUint16(ip[10:12], checksum(ip))
+	icmp := pkt[14+ipLen:]
+	icmp[0] = 8 // echo request
+	return pkt
 }

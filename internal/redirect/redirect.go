@@ -73,6 +73,7 @@ const (
 	statUDPDroppedBytes = 6
 	statIPv6Bytes       = 7
 	statOtherBytes      = 8
+	statICMPBytes       = 9
 )
 
 // Config describes where intercepted traffic should be delivered.
@@ -106,6 +107,7 @@ type Stats struct {
 	UDPDroppedBytes   uint64
 	IPv6Bytes         uint64
 	OtherBytes        uint64
+	ICMPBytes         uint64
 }
 
 // Redirector owns the loaded eBPF collection and its TCX links.
@@ -612,6 +614,9 @@ func (r *Redirector) Stats() (Stats, error) {
 		return Stats{}, err
 	}
 	if s.OtherBytes, err = read(statOtherBytes); err != nil {
+		return Stats{}, err
+	}
+	if s.ICMPBytes, err = read(statICMPBytes); err != nil {
 		return Stats{}, err
 	}
 	return s, nil

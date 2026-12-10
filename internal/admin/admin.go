@@ -103,6 +103,7 @@ type EBPFStats struct {
 	UDPDroppedBytes   uint64 `json:"udp_dropped_bytes"`
 	IPv6Bytes         uint64 `json:"ipv6_bytes"`
 	OtherBytes        uint64 `json:"other_bytes"`
+	ICMPBytes         uint64 `json:"icmp_bytes"`
 }
 
 // ConfigDocument is the YAML configuration with secrets redacted.
@@ -618,6 +619,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(&b, "socksgate_ebpf_bypass_bytes_total{reason=\"udp_blocked\"} %d\n", e.UDPDroppedBytes)
 		fmt.Fprintf(&b, "socksgate_ebpf_bypass_bytes_total{reason=\"ipv6\"} %d\n", e.IPv6Bytes)
 		fmt.Fprintf(&b, "socksgate_ebpf_bypass_bytes_total{reason=\"other\"} %d\n", e.OtherBytes)
+		fmt.Fprintf(&b, "socksgate_ebpf_bypass_bytes_total{reason=\"icmp\"} %d\n", e.ICMPBytes)
 		b.WriteString("# HELP socksgate_ebpf_new_flows_total Flows installed in the redirect table.\n# TYPE socksgate_ebpf_new_flows_total counter\n")
 		fmt.Fprintf(&b, "socksgate_ebpf_new_flows_total %d\n", e.NewFlows)
 	}

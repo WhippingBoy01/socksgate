@@ -92,6 +92,7 @@ enum stat_idx {
 	STAT_UDP_DROPPED_BYTES,
 	STAT_IPV6_BYTES,
 	STAT_OTHER_BYTES,
+	STAT_ICMP_BYTES,
 	STAT_MAX,
 };
 
@@ -336,7 +337,10 @@ int tc_ingress(struct __sk_buff *skb)
 	if (p.ip->protocol == IPPROTO_UDP)
 		return handle_udp(skb, &p);
 	if (p.ip->protocol != IPPROTO_TCP) {
-		stat_add(STAT_OTHER_BYTES, skb->len);
+		if (p.ip->protocol == IPPROTO_ICMP)
+			stat_add(STAT_ICMP_BYTES, skb->len);
+		else
+			stat_add(STAT_OTHER_BYTES, skb->len);
 		return TC_ACT_OK;
 	}
 

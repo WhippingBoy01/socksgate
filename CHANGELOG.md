@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- Purple IPv6 packets in the upstream journey animation.
+- Purple IPv6 and white ICMP packets in the upstream journey animation.
 
 ### Changed
 - Upstream addresses are pinned IPv4-first.
