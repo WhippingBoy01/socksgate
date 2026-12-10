@@ -203,7 +203,7 @@
   .path-fanout { position: relative; }
   .path-shared {
     position: absolute; left: 0; top: 50%; transform: translateY(-50%);
-    display: flex; align-items: center; gap: clamp(30px, 9%, 120px); width: 50%;
+    display: flex; align-items: center; gap: clamp(30px, 9%, 120px); width: 50%; padding-right: 28px;
   }
   .path-shared .path-node {
     position: relative; z-index: 1; flex: 1 1 0; min-width: 0; max-width: none; background: var(--panel);
@@ -217,6 +217,15 @@
     width: 1px; background: var(--border-strong);
   }
   .journey-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+  .direct-link { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+  .direct-link::before {
+    content: ""; position: absolute; width: 1px; background: var(--border-strong);
+    left: var(--v-left, 0); top: var(--v-top, 0); height: var(--v-height, 0);
+  }
+  .direct-link::after {
+    content: ""; position: absolute; height: 1px; background: var(--border-strong);
+    left: var(--h-left, 0); top: var(--h-y, 0); width: var(--h-width, 0);
+  }
   .journey {
     position: absolute; left: 0; top: 0;
     width: 14px; height: 9px; margin-left: -7px; margin-top: -4.5px;
@@ -562,6 +571,7 @@
           </div>
           <div id="path-cards" class="path-list"></div>
         </div>
+        <div class="direct-link" id="direct-link"></div>
         <div class="journey-layer" id="journey-layer"></div>
       </div>
 
@@ -1317,7 +1327,9 @@ function updateBypass(e) {
   state.lastBypass = total;
   if (prev !== null && total > prev) {
     ensureBypassPackets();
-    launchPackets(state.bypassPackets, document.querySelector('.bypass-bar'), 3, 1.4, ['info']);
+    const g = fanGeometry();
+    launchPackets(state.bypassPackets, document.querySelector('.bypass-bar'), 3, 1.4, ['info'],
+      g ? g.ebpfX : undefined);
   }
   $('bypass-total').textContent = total ? fmtBytes(total) + ' bypassed' : 'no bypassed traffic';
   for (const [key, id] of [['udp', 'bypass-udp'], ['drop', 'bypass-udp-drop'], ['ipv6', 'bypass-ipv6'], ['other', 'bypass-other']]) {
@@ -1423,7 +1435,43 @@ function ensurePathCards(list) {
 }
 
 
-function launchPackets(packets, trackEl, count, duration, classes) {
+// fanGeometry returns the coordinates (relative to the fan-out container)
+// used by both the connectors and the packet journeys.
+function fanGeometry() {
+  const fan = document.querySelector('.path-fanout');
+  const shared = $('path-shared');
+  const ebpf = shared && shared.children[1];
+  const bar = document.querySelector('.bypass-bar');
+  const card = bar && bar.closest('.bypass-card');
+  if (!fan || !shared || !ebpf || !bar || !card) return null;
+
+  const fr = fan.getBoundingClientRect();
+  const sr = shared.getBoundingClientRect();
+  const er = ebpf.getBoundingClientRect();
+  const br = bar.getBoundingClientRect();
+  const cr = card.getBoundingClientRect();
+  return {
+    fanRect: fr,
+    ebpfX: er.left + er.width / 2 - fr.left,
+    railY: sr.top + sr.height / 2 - fr.top,
+    directY: br.top + br.height / 2 - fr.top,
+    directX: cr.left - fr.left,
+  };
+}
+
+function updateDirectLink() {
+  const link = $('direct-link');
+  const g = fanGeometry();
+  if (!link || !g) return;
+  link.style.setProperty('--v-left', g.ebpfX + 'px');
+  link.style.setProperty('--v-top', Math.min(g.railY, g.directY) + 'px');
+  link.style.setProperty('--v-height', Math.abs(g.directY - g.railY) + 'px');
+  link.style.setProperty('--h-left', Math.min(g.ebpfX, g.directX) + 'px');
+  link.style.setProperty('--h-width', Math.abs(g.directX - g.ebpfX) + 'px');
+  link.style.setProperty('--h-y', g.directY + 'px');
+}
+
+function launchPackets(packets, trackEl, count, duration, classes, startX) {
   const fan = document.querySelector('.path-fanout');
   const shared = $('path-shared');
   if (!fan || !shared || !trackEl) return;
@@ -1432,7 +1480,7 @@ function launchPackets(packets, trackEl, count, duration, classes) {
   const sharedRect = shared.getBoundingClientRect();
   const trackRect = trackEl.getBoundingClientRect();
 
-  const railX = Math.max(0, sharedRect.right - fanRect.left);
+  const railX = startX === undefined ? Math.max(0, sharedRect.right - fanRect.left) : startX;
   const railY = sharedRect.top + sharedRect.height / 2 - fanRect.top;
   const branchY = trackRect.top + trackRect.height / 2 - fanRect.top;
   const endX = Math.max(railX, fanRect.width - 14);
@@ -1463,6 +1511,7 @@ function refreshPath(animate) {
   ensurePathCards(list);
   const ingress = $('flow-ingress');
   if (ingress) ingress.textContent = state.interface || 'ingress';
+  updateDirectLink();
   const hint = $('upstreams-hint');
   if (hint) {
     const healthy = list.filter((u) => u.healthy).length;
