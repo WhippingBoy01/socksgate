@@ -28,6 +28,11 @@ import (
 // configuration still contains it, the running secret is restored.
 const SecretPlaceholder = config.SecretPlaceholder // #nosec G101 -- redaction marker, not a credential
 
+// WireGuardManager applies tunnel configuration to a running system.
+type WireGuardManager interface {
+	Reconcile(cfg *config.Config) error
+}
+
 // Options configures a Runtime.
 type Options struct {
 	ConfigPath    string
@@ -44,6 +49,7 @@ type Options struct {
 	LogLevel      *slog.LevelVar
 	Live          *socks.LiveConfig
 	AdminSettings *admin.Settings
+	WireGuard     WireGuardManager
 }
 
 // Runtime owns the live upstream pool and applies configuration updates.
@@ -64,6 +70,7 @@ type Runtime struct {
 	logLevel      *slog.LevelVar
 	live          *socks.LiveConfig
 	adminSettings *admin.Settings
+	wireGuard     WireGuardManager
 	relay         *icmprelay.Relay
 	relayCancel   context.CancelFunc
 	relayDone     chan struct{}
@@ -102,6 +109,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		logLevel:      opts.LogLevel,
 		live:          opts.Live,
 		adminSettings: opts.AdminSettings,
+		wireGuard:     opts.WireGuard,
 		started:       opts.Started,
 		version:       opts.Version,
 		iface:         opts.Interface,
@@ -334,6 +342,14 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 		}
 		applied = append(applied, "admin.auth")
 	}
+	if !sameSlice(r.cfg.WireGuard, newCfg.WireGuard) {
+		if r.wireGuard != nil {
+			if err := r.wireGuard.Reconcile(newCfg); err != nil {
+				return admin.UpdateResult{}, fmt.Errorf("update wireguard: %w", err)
+			}
+		}
+		applied = append(applied, "wireguard")
+	}
 	if r.cfg.TunnelICMP != newCfg.TunnelICMP {
 		if newCfg.TunnelICMP {
 			if err := r.startRelay(); err != nil {
@@ -470,9 +486,6 @@ func restartRequiredFields(old, new *config.Config) []string {
 		old.Admin.TLSKey != new.Admin.TLSKey ||
 		!reflect.DeepEqual(old.Admin.TLS, new.Admin.TLS) {
 		out = append(out, "admin.listen")
-	}
-	if !sameSlice(old.WireGuard, new.WireGuard) {
-		out = append(out, "wireguard")
 	}
 	return out
 }

@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -124,7 +125,7 @@ upstreams:
     url: socks5://h:1
 `)
 	got := strings.Join(restartRequiredFields(base, changed), ",")
-	want := "admin.listen,wireguard"
+	want := "admin.listen"
 	if got != want {
 		t.Fatalf("restart fields = %q, want %q", got, want)
 	}
@@ -391,5 +392,86 @@ upstreams:
 	}
 	if !found {
 		t.Fatalf("applied = %v", res.Applied)
+	}
+}
+
+type fakeWireGuard struct {
+	calls int
+	err   error
+}
+
+func (f *fakeWireGuard) Reconcile(*config.Config) error {
+	f.calls++
+	return f.err
+}
+
+func TestRuntimeHotWireGuard(t *testing.T) {
+	ctx := context.Background()
+	cfg := mustConfig(t, `
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
+`)
+	wg := &fakeWireGuard{}
+	rt, err := New(ctx, Options{
+		ConfigPath:    filepath.Join(t.TempDir(), "config.yaml"),
+		Config:        cfg,
+		Logger:        slog.Default(),
+		Metrics:       socks.NewMetrics(),
+		InterceptAddr: "127.0.0.1:15001",
+		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
+		Version:       "test",
+		Started:       time.Now(),
+		WireGuard:     wg,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := rt.UpdateConfig([]byte(`
+wireguard:
+  - name: wg0
+    private_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    address: ["10.0.0.1/32"]
+    peers:
+      - public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        endpoint: 127.0.0.1:51820
+        allowed_ips: ["0.0.0.0/0"]
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
+`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wg.calls != 1 {
+		t.Fatalf("reconcile calls = %d", wg.calls)
+	}
+	if len(res.RestartRequired) != 0 {
+		t.Fatalf("restart_required = %v", res.RestartRequired)
+	}
+	found := false
+	for _, f := range res.Applied {
+		if f == "wireguard" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("applied = %v", res.Applied)
+	}
+
+	// A failing reconcile must abort the update.
+	wg.err = fmt.Errorf("boom")
+	if _, err := rt.UpdateConfig([]byte(`
+wireguard:
+  - name: wg1
+    private_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    address: ["10.0.0.2/32"]
+    peers:
+      - public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        endpoint: 127.0.0.1:51821
+        allowed_ips: ["0.0.0.0/0"]
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
+`), false); err == nil {
+		t.Fatal("expected the reconcile error to abort the update")
 	}
 }

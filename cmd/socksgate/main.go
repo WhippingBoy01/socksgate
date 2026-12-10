@@ -156,6 +156,7 @@ func run() int {
 		LogLevel:      levelVar,
 		Live:          live,
 		AdminSettings: adminSettings,
+		WireGuard:     wgTunnels,
 	})
 	if err != nil {
 		logger.Error("initialise gateway", "error", err)

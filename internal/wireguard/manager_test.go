@@ -204,7 +204,7 @@ func TestCloseDoesNotDeleteForeignLink(t *testing.T) {
 	makeVeth(t, name, "sgveth3")
 
 	m := &Manager{logger: discardLogger()}
-	m.tunnels = []tunnel{{name: name}}
+	m.tunnels = map[string]tunnel{name: {name: name}}
 	m.Close()
 
 	if _, err := netlink.LinkByName(name); err != nil {
@@ -255,4 +255,95 @@ func makeVeth(t *testing.T, name, peer string) netlink.Link {
 		t.Fatal(err)
 	}
 	return link
+}
+
+// TestManagerReconcile updates a running tunnel in place and then removes it.
+func TestManagerReconcile(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root")
+	}
+	const iface = "sgtst1"
+	if link, err := netlink.LinkByName(iface); err == nil {
+		netlink.LinkDel(link)
+	}
+
+	privateKey, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerKey, err := wgtypes.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{WireGuard: []config.WireGuardConfig{{
+		Interface:  iface,
+		PrivateKey: privateKey.String(),
+		Address:    []string{"10.99.99.2/32"},
+		Peers: []config.WireGuardPeer{{
+			PublicKey:  peerKey.PublicKey().String(),
+			Endpoint:   "127.0.0.1:51830",
+			AllowedIPs: []string{"0.0.0.0/0"},
+		}},
+	}}}
+
+	m, err := Setup(cfg, discardLogger())
+	if err != nil {
+		if errors.Is(err, unix.EOPNOTSUPP) || strings.Contains(err.Error(), "operation not supported") {
+			t.Skipf("kernel WireGuard unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	defer m.Close()
+
+	// Add an address and move the peer endpoint.
+	cfg.WireGuard[0].Address = append(cfg.WireGuard[0].Address, "10.99.99.3/32")
+	cfg.WireGuard[0].Peers[0].Endpoint = "127.0.0.1:51831"
+	if err := m.Reconcile(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	link, err := netlink.LinkByName(iface)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addrs, err := netlink.AddrList(link, netlink.FAMILY_V4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(addrs) != 2 {
+		t.Fatalf("addresses = %v, want 2", addrs)
+	}
+	client, err := wgctrl.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := client.Device(iface)
+	client.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dev.Peers) != 1 || dev.Peers[0].Endpoint.String() != "127.0.0.1:51831" {
+		t.Fatalf("peers = %+v", dev.Peers)
+	}
+
+	// Remove the extra address again.
+	cfg.WireGuard[0].Address = []string{"10.99.99.2/32"}
+	if err := m.Reconcile(cfg); err != nil {
+		t.Fatal(err)
+	}
+	addrs, err = netlink.AddrList(link, netlink.FAMILY_V4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(addrs) != 1 {
+		t.Fatalf("addresses after removal = %v, want 1", addrs)
+	}
+
+	// An empty configuration removes the interface.
+	if err := m.Reconcile(&config.Config{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := netlink.LinkByName(iface); err == nil {
+		t.Fatal("interface still exists after reconcile to empty")
+	}
 }

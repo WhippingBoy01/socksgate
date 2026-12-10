@@ -562,7 +562,8 @@ back to the path socksgate was started with (mode 0600). Changes to
 hot-applied by swapping the upstream pool; `block_udp_ports` and `tunnel_icmp`
 update the eBPF datapath, `log_level` updates the logger,
 `sniff`/`relay.idle_timeout` update the listener and admin tokens/GUI update the
-HTTP server live. Changes to `admin.listen`/TLS and `wireguard` need a restart.
+HTTP server live, and `wireguard` reconciles the tunnels in place. Only
+changes to `admin.listen`/TLS need a restart.
 
 Web UI: `http://127.0.0.1:9090/` – overview with live CPU, memory, OS threads,
 goroutines and load, per-upstream latency/throughput graphs, active flows

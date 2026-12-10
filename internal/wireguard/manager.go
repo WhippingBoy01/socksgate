@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -30,42 +31,77 @@ type tunnel struct {
 
 // Manager owns the configured WireGuard interfaces.
 type Manager struct {
-	logger  *slog.Logger
+	logger *slog.Logger
+
+	mu      sync.Mutex
 	client  *wgctrl.Client
-	tunnels []tunnel
+	tunnels map[string]tunnel
 }
 
 // Setup creates and configures every WireGuard tunnel in cfg and installs
 // their optional policy routes. On error, anything already set up is removed.
 func Setup(cfg *config.Config, logger *slog.Logger) (*Manager, error) {
-	m := &Manager{logger: logger}
-	if len(cfg.WireGuard) == 0 {
-		return m, nil
+	m := &Manager{logger: logger, tunnels: make(map[string]tunnel)}
+	if err := m.Reconcile(cfg); err != nil {
+		m.Close()
+		return nil, err
 	}
+	return m, nil
+}
 
-	client, err := wgctrl.New()
-	if err != nil {
-		return nil, fmt.Errorf("open wireguard control: %w", err)
+// Reconcile applies cfg to the running tunnels: existing interfaces are
+// updated in place (addresses, MTU, keys, peers, routes), new ones are
+// created and removed ones are deleted.
+func (m *Manager) Reconcile(cfg *config.Config) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.reconcileLocked(cfg)
+}
+
+func (m *Manager) reconcileLocked(cfg *config.Config) error {
+	if len(cfg.WireGuard) > 0 && m.client == nil {
+		client, err := wgctrl.New()
+		if err != nil {
+			return fmt.Errorf("open wireguard control: %w", err)
+		}
+		m.client = client
 	}
-	m.client = client
 
 	tunnels := allocateRoutes(cfg.WireGuard)
+	desired := make(map[string]bool, len(tunnels))
 
 	for i, wg := range cfg.WireGuard {
 		t := tunnels[i]
-		m.tunnels = append(m.tunnels, t)
+		desired[t.name] = true
+
+		old, exists := m.tunnels[t.name]
+		if exists {
+			if err := m.update(wg, t, old); err != nil {
+				return fmt.Errorf("wireguard %q: %w", t.name, err)
+			}
+			m.tunnels[t.name] = t
+			continue
+		}
 
 		if err := m.setup(wg, t); err != nil {
-			m.Close()
-			return nil, fmt.Errorf("wireguard %q: %w", t.name, err)
+			m.remove(t)
+			return fmt.Errorf("wireguard %q: %w", t.name, err)
 		}
+		m.tunnels[t.name] = t
 		m.logger.Info("wireguard tunnel configured",
 			"interface", t.name,
 			"peers", len(wg.Peers),
 			"route_table", t.table,
 			"rule_priority", t.priority)
 	}
-	return m, nil
+
+	for name, t := range m.tunnels {
+		if !desired[name] {
+			m.remove(t)
+			delete(m.tunnels, name)
+		}
+	}
+	return nil
 }
 
 func (m *Manager) setup(cfg config.WireGuardConfig, t tunnel) error {
@@ -73,42 +109,86 @@ func (m *Manager) setup(cfg config.WireGuardConfig, t tunnel) error {
 	if err != nil {
 		return err
 	}
+	if err := m.applyLink(link, cfg, t); err != nil {
+		return err
+	}
+	return m.applyRoute(link, t, nil)
+}
 
-	for _, addr := range cfg.Address {
-		a, err := netlink.ParseAddr(addr)
-		if err != nil {
-			return fmt.Errorf("address %q: %w", addr, err)
-		}
-		if err := netlink.AddrReplace(link, a); err != nil {
-			// A tunnel may carry an IPv6 address while the kernel was booted
-			// with IPv6 disabled. The proxy itself is IPv4-only, so skip it
-			// rather than refusing to start.
-			if a.IP.To4() == nil && (errors.Is(err, unix.EAFNOSUPPORT) || errors.Is(err, unix.EPROTONOSUPPORT)) {
-				m.logger.Warn("skipping IPv6 address: kernel has IPv6 disabled", "interface", t.name, "address", addr)
-				continue
-			}
-			return fmt.Errorf("add address %q: %w", addr, err)
-		}
+func (m *Manager) update(cfg config.WireGuardConfig, t, old tunnel) error {
+	link, err := netlink.LinkByName(t.name)
+	if err != nil {
+		// The interface disappeared behind our back; recreate it.
+		return m.setup(cfg, t)
+	}
+	if _, ok := link.(*netlink.Wireguard); !ok {
+		return fmt.Errorf("interface is not a WireGuard interface")
+	}
+	if err := m.applyLink(link, cfg, t); err != nil {
+		return err
+	}
+	return m.applyRoute(link, t, &old)
+}
+
+func (m *Manager) applyLink(link netlink.Link, cfg config.WireGuardConfig, t tunnel) error {
+	if err := m.reconcileAddresses(link, cfg, t.name); err != nil {
+		return err
 	}
 
 	mtu := cfg.MTU
 	if mtu == 0 {
 		mtu = config.DefaultWireGuardMTU
 	}
-	if err := netlink.LinkSetMTU(link, mtu); err != nil {
-		return fmt.Errorf("set mtu %d: %w", mtu, err)
+	if link.Attrs().MTU != mtu {
+		if err := netlink.LinkSetMTU(link, mtu); err != nil {
+			return fmt.Errorf("set mtu %d: %w", mtu, err)
+		}
 	}
 	if err := netlink.LinkSetUp(link); err != nil {
 		return fmt.Errorf("bring up: %w", err)
 	}
+	return m.configure(cfg)
+}
 
-	if err := m.configure(cfg); err != nil {
-		return err
+// reconcileAddresses adds configured addresses and removes stale ones. Kernel
+// managed link-local addresses are left alone.
+func (m *Manager) reconcileAddresses(link netlink.Link, cfg config.WireGuardConfig, name string) error {
+	desired := make(map[string]*netlink.Addr, len(cfg.Address))
+	for _, addr := range cfg.Address {
+		a, err := netlink.ParseAddr(addr)
+		if err != nil {
+			return fmt.Errorf("address %q: %w", addr, err)
+		}
+		desired[a.IPNet.String()] = a
 	}
 
-	if t.table > 0 {
-		if err := installRoute(link, t.name, config.TunnelRoute{Table: t.table, RulePriority: t.priority}); err != nil {
-			return err
+	current, err := netlink.AddrList(link, netlink.FAMILY_ALL)
+	if err != nil {
+		return fmt.Errorf("list addresses: %w", err)
+	}
+	for i := range current {
+		cur := &current[i]
+		if cur.IP.IsLinkLocalUnicast() || cur.IP.IsLinkLocalMulticast() {
+			continue
+		}
+		if desired[cur.IPNet.String()] != nil {
+			continue
+		}
+		if err := netlink.AddrDel(link, cur); err != nil {
+			return fmt.Errorf("remove address %q: %w", cur.IPNet, err)
+		}
+	}
+
+	for _, a := range desired {
+		if err := netlink.AddrReplace(link, a); err != nil {
+			// A tunnel may carry an IPv6 address while the kernel was booted
+			// with IPv6 disabled. The proxy itself is IPv4-only, so skip it
+			// rather than refusing to start.
+			if a.IP.To4() == nil && (errors.Is(err, unix.EAFNOSUPPORT) || errors.Is(err, unix.EPROTONOSUPPORT)) {
+				m.logger.Warn("skipping IPv6 address: kernel has IPv6 disabled", "interface", name, "address", a.IPNet)
+				continue
+			}
+			return fmt.Errorf("add address %q: %w", a.IPNet, err)
 		}
 	}
 	return nil
@@ -197,6 +277,29 @@ func (m *Manager) configure(cfg config.WireGuardConfig) error {
 	return nil
 }
 
+func defaultDestination() *net.IPNet {
+	return &net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)}
+}
+
+// applyRoute reconciles the policy route and oif rule. old is nil for a new
+// tunnel.
+func (m *Manager) applyRoute(link netlink.Link, t tunnel, old *tunnel) error {
+	if old != nil && (old.table != t.table || old.priority != t.priority) {
+		m.removeRule(*old)
+		if old.table > 0 {
+			_ = netlink.RouteDel(&netlink.Route{
+				LinkIndex: link.Attrs().Index,
+				Table:     old.table,
+				Dst:       defaultDestination(),
+			})
+		}
+	}
+	if t.table == 0 {
+		return nil
+	}
+	return installRoute(link, t.name, config.TunnelRoute{Table: t.table, RulePriority: t.priority})
+}
+
 // installRoute adds a default route in a dedicated table and an oif rule so
 // only sockets bound to the interface use it.
 func installRoute(link netlink.Link, name string, r config.TunnelRoute) error {
@@ -206,7 +309,7 @@ func installRoute(link netlink.Link, name string, r config.TunnelRoute) error {
 		Scope:     netlink.SCOPE_LINK,
 		// An explicit 0.0.0.0/0 keeps netlink happy; the kernel stores it as
 		// the default route.
-		Dst: &net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(0, 32)},
+		Dst: defaultDestination(),
 	}
 	if err := netlink.RouteReplace(route); err != nil {
 		return fmt.Errorf("install route table %d: %w", r.Table, err)
@@ -234,6 +337,44 @@ func installRoute(link netlink.Link, name string, r config.TunnelRoute) error {
 		return fmt.Errorf("install oif rule priority %d: %w", r.RulePriority, err)
 	}
 	return nil
+}
+
+func (m *Manager) removeRule(t tunnel) {
+	rules, err := netlink.RuleList(netlink.FAMILY_V4)
+	if err != nil {
+		return
+	}
+	for i := range rules {
+		rule := &rules[i]
+		if rule.Table == t.table && rule.Priority == t.priority && rule.OifName == t.name {
+			if err := netlink.RuleDel(rule); err != nil {
+				m.logger.Debug("remove wireguard rule", "interface", t.name, "error", err)
+			}
+		}
+	}
+}
+
+// remove deletes a tunnel's rule and interface.
+func (m *Manager) remove(t tunnel) {
+	if t.table > 0 {
+		m.removeRule(t)
+	}
+
+	link, err := netlink.LinkByName(t.name)
+	if err != nil {
+		return
+	}
+	// Never delete an interface we did not create as WireGuard, even if the
+	// configuration listed it.
+	if _, ok := link.(*netlink.Wireguard); !ok {
+		m.logger.Warn("refusing to delete non-wireguard interface", "interface", t.name)
+		return
+	}
+	if err := netlink.LinkDel(link); err != nil {
+		m.logger.Warn("remove wireguard interface", "interface", t.name, "error", err)
+	} else {
+		m.logger.Info("wireguard tunnel removed", "interface", t.name)
+	}
 }
 
 // allocateRoutes assigns interface names and policy-route tables/priorities.
@@ -292,39 +433,12 @@ func allocateRoutes(wgs []config.WireGuardConfig) []tunnel {
 
 // Close removes the configured rules and interfaces.
 func (m *Manager) Close() {
-	for i := len(m.tunnels) - 1; i >= 0; i-- {
-		t := m.tunnels[i]
-		if t.table > 0 {
-			rules, err := netlink.RuleList(netlink.FAMILY_V4)
-			if err == nil {
-				for j := range rules {
-					rule := &rules[j]
-					if rule.Table == t.table && rule.Priority == t.priority && rule.OifName == t.name {
-						if err := netlink.RuleDel(rule); err != nil {
-							m.logger.Debug("remove wireguard rule", "interface", t.name, "error", err)
-						}
-					}
-				}
-			}
-		}
-
-		link, err := netlink.LinkByName(t.name)
-		if err != nil {
-			continue
-		}
-		// Never delete an interface we did not create as WireGuard, even if
-		// the configuration listed it.
-		if _, ok := link.(*netlink.Wireguard); !ok {
-			m.logger.Warn("refusing to delete non-wireguard interface", "interface", t.name)
-			continue
-		}
-		if err := netlink.LinkDel(link); err != nil {
-			m.logger.Warn("remove wireguard interface", "interface", t.name, "error", err)
-		} else {
-			m.logger.Info("wireguard tunnel removed", "interface", t.name)
-		}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.tunnels {
+		m.remove(t)
 	}
-	m.tunnels = nil
+	m.tunnels = map[string]tunnel{}
 	if m.client != nil {
 		m.client.Close()
 		m.client = nil
