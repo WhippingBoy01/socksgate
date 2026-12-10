@@ -436,6 +436,10 @@
   .y-comment { color: var(--y-comment); font-style: italic; }
   .y-dash { color: var(--y-dash); }
   .y-secret { color: var(--y-secret); font-weight: 600; }
+  .y-error-line {
+    background: color-mix(in srgb, var(--bad) 20%, transparent);
+    border-radius: 3px; box-shadow: inset 3px 0 0 var(--bad);
+  }
   pre#config-result {
     margin: 12px 0 0; padding: 12px 14px; min-height: 20px; white-space: pre-wrap;
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
@@ -705,7 +709,6 @@
       <span class="dirty" id="config-dirty">unsaved changes</span>
       <span class="spacer" style="flex:1"></span>
       <label class="token-field" style="color:var(--muted)"><input id="config-persist" type="checkbox" checked> Write to disk</label>
-      <button id="config-validate" type="button">Validate</button>
       <button id="config-save" type="button" class="primary">Save &amp; apply</button>
       <button id="config-reload" type="button" class="ghost" title="Re-read the saved configuration">Reload from disk</button>
     </div>
@@ -1091,6 +1094,8 @@ function renderUpstreamFilter(list) {
   if (names.includes(current)) sel.value = current;
 }
 
+let configErrorLine = 0;
+
 const escHTML = (v) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function yamlValue(v) {
@@ -1109,7 +1114,7 @@ function yamlValue(v) {
 }
 
 function highlightYAML(src) {
-  const lines = src.split('\n').map((raw) => {
+  const lines = src.split('\n').map((raw, idx) => {
     let line = raw;
     let comment = '';
     const hash = line.search(/(^|\s)#/);
@@ -1135,6 +1140,9 @@ function highlightYAML(src) {
       }
     }
     if (comment) out += '<span class="y-comment">' + escHTML(comment) + '</span>';
+    if (idx + 1 === configErrorLine) {
+      return '<span class="y-error-line">' + out + '</span>';
+    }
     return out;
   });
   return lines.join('\n') + '\n';
@@ -1147,13 +1155,28 @@ function syncEditorScroll() {
   pre.scrollLeft = ta.scrollLeft;
 }
 
+function markConfigError(message) {
+  const match = /line (\d+)/.exec(message || '');
+  configErrorLine = match ? Number(match[1]) : 0;
+  updateHighlight();
+  if (!configErrorLine) return;
+  const ta = $('config-yaml');
+  const lines = ta.value.split('\n');
+  if (configErrorLine > lines.length) return;
+  let start = 0;
+  for (let i = 0; i < configErrorLine - 1; i++) start += lines[i].length + 1;
+  ta.focus();
+  ta.setSelectionRange(start, start + lines[configErrorLine - 1].length);
+  syncEditorScroll();
+}
+
 function updateHighlight() {
   $('config-highlight').firstElementChild.innerHTML = highlightYAML($('config-yaml').value);
   syncEditorScroll();
 }
 
 function setConfigBusy(busy) {
-  for (const id of ['config-validate', 'config-save', 'config-reload']) {
+  for (const id of ['config-save', 'config-reload']) {
     $(id).disabled = busy;
   }
 }
@@ -1177,6 +1200,7 @@ async function loadConfig() {
     $('config-yaml').value = doc.yaml;
     updateHighlight();
     setDirty(false);
+    configErrorLine = 0;
     setConfigResult('Loaded ' + doc.path, 'ok');
     setBanner('');
   } catch (err) {
@@ -1187,21 +1211,6 @@ async function loadConfig() {
   }
 }
 
-async function validateConfig() {
-  setConfigBusy(true);
-  setConfigResult('Validating...');
-  try {
-    const res = await api('/api/v1/config/validate', {
-      method: 'POST',
-      body: JSON.stringify({ yaml: $('config-yaml').value })
-    });
-    setConfigResult('Configuration is valid.\n' + JSON.stringify(res, null, 2), 'ok');
-  } catch (err) {
-    setConfigResult('Invalid: ' + err.message, 'bad');
-  } finally {
-    setConfigBusy(false);
-  }
-}
 
 async function saveConfig() {
   const persist = $('config-persist').checked;
@@ -1228,6 +1237,7 @@ async function saveConfig() {
       lines.push('Run: sudo systemctl restart socksgate');
       lines.push('The web UI will be unavailable for a moment and then reconnect.');
     }
+    configErrorLine = 0;
     setBanner('');
     setDirty(false);
     await refreshStatus();
@@ -1238,6 +1248,7 @@ async function saveConfig() {
       ? 'Unauthorized: enter the API token in the top bar.'
       : 'Not saved: ' + err.message;
     setConfigResult(msg, 'bad');
+    markConfigError(err.message);
     setBanner(err.message);
     $('config-result').scrollIntoView({ block: 'nearest' });
   } finally {
@@ -1906,10 +1917,9 @@ document.querySelectorAll('#tab-flows th .sort').forEach((btn) => {
   });
 });
 
-$('config-validate').addEventListener('click', validateConfig);
 $('config-save').addEventListener('click', saveConfig);
 $('config-reload').addEventListener('click', loadConfig);
-$('config-yaml').addEventListener('input', () => { setDirty(true); updateHighlight(); });
+$('config-yaml').addEventListener('input', () => { setDirty(true); configErrorLine = 0; updateHighlight(); });
 $('config-yaml').addEventListener('scroll', syncEditorScroll);
 $('config-yaml').addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
