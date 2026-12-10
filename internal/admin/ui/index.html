@@ -231,6 +231,7 @@
   }
   .journey.bad { background: var(--bad); box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 55%, transparent); }
   .journey.warn { background: var(--warn); box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 55%, transparent); }
+  .journey.info { background: #38bdf8; box-shadow: 0 0 8px color-mix(in srgb, #38bdf8 55%, transparent); }
   .journey.go { animation: journey var(--duration, 1.4s) linear var(--delay, 0s) 1; }
   @keyframes journey {
     0% { transform: translate(0, var(--rail-y, 0px)); opacity: 0; }
@@ -287,7 +288,7 @@
   .pkt.bad { background: var(--bad); }
   .pkt.warn { background: var(--warn); }
   .path-error { margin-top: 8px; font: 12px var(--font-mono); color: var(--muted); }
-  .bypass-card { margin-bottom: 12px; }
+  .bypass-card { margin-top: 10px; }
   .bypass-bar { display: flex; height: 8px; margin-top: 14px; border-radius: 999px; overflow: hidden; background: var(--panel-2); }
   .bypass-bar .seg { height: 100%; width: 0; transition: width .3s ease; }
   .seg.udp, .sw.udp { background: #38bdf8; }
@@ -533,7 +534,15 @@
           <span class="hint" id="upstreams-hint"></span>
         </div>
       </div>
-      <div class="card path-card bypass-card">
+      <div class="path-fanout">
+        <div class="path-shared" id="path-shared">
+          <div class="path-node shared"><span data-type-icon="ingress"></span><div class="t">ingress</div><div class="s" id="flow-ingress">-</div></div>
+          <div class="path-node shared"><span data-type-icon="bee"></span><div class="t">eBPF</div><div class="s">flow_map</div></div>
+          <div class="path-node shared"><span data-type-icon="intercept"></span><div class="t">intercept</div><div class="s">listener</div></div>
+        </div>
+        <div class="path-cards-wrap">
+          <div id="path-cards" class="path-list"></div>
+      <div class="card path-branch bypass-card">
         <div class="path-head">
           <span class="path-name">direct</span>
           <span class="badge idle">bypass</span>
@@ -552,14 +561,6 @@
           <span><i class="sw other"></i>Other <b id="bypass-other">-</b></span>
         </div>
       </div>
-      <div class="path-fanout">
-        <div class="path-shared" id="path-shared">
-          <div class="path-node shared"><span data-type-icon="ingress"></span><div class="t">ingress</div><div class="s" id="flow-ingress">-</div></div>
-          <div class="path-node shared"><span data-type-icon="bee"></span><div class="t">eBPF</div><div class="s">flow_map</div></div>
-          <div class="path-node shared"><span data-type-icon="intercept"></span><div class="t">intercept</div><div class="s">listener</div></div>
-        </div>
-        <div class="path-cards-wrap">
-          <div id="path-cards" class="path-list"></div>
         </div>
         <div class="journey-layer" id="journey-layer"></div>
       </div>
@@ -672,6 +673,8 @@ const state = {
   strategy: '',
   path: new Map(),
   pathSig: '',
+  bypassPackets: [],
+  lastBypass: null,
   flows: [],
   flowSort: { key: 'age', dir: 1 },
   history: new Map(),
@@ -1292,6 +1295,16 @@ function upstreamIcons(u) {
   return icons;
 }
 
+function ensureBypassPackets() {
+  if (state.bypassPackets.length) return;
+  for (let i = 0; i < 4; i++) {
+    const el = document.createElement('span');
+    el.className = 'journey info';
+    $('journey-layer').append(el);
+    state.bypassPackets.push(el);
+  }
+}
+
 function updateBypass(e) {
   const vals = {
     udp: e ? e.udp_passed_bytes || 0 : 0,
@@ -1300,6 +1313,12 @@ function updateBypass(e) {
     other: e ? e.other_bytes || 0 : 0,
   };
   const total = vals.udp + vals.drop + vals.ipv6 + vals.other;
+  const prev = state.lastBypass;
+  state.lastBypass = total;
+  if (prev !== null && total > prev) {
+    ensureBypassPackets();
+    launchPackets(state.bypassPackets, document.querySelector('.bypass-bar'), 3, 1.4, ['info']);
+  }
   $('bypass-total').textContent = total ? fmtBytes(total) + ' bypassed' : 'no bypassed traffic';
   for (const [key, id] of [['udp', 'bypass-udp'], ['drop', 'bypass-udp-drop'], ['ipv6', 'bypass-ipv6'], ['other', 'bypass-other']]) {
     $(id).textContent = fmtBytes(vals[key]);
@@ -1404,25 +1423,24 @@ function ensurePathCards(list) {
 }
 
 
-function launchJourneys(p, healthy, count, duration, healthOnly) {
+function launchPackets(packets, trackEl, count, duration, classes) {
   const fan = document.querySelector('.path-fanout');
   const shared = $('path-shared');
-  if (!fan || !shared) return;
+  if (!fan || !shared || !trackEl) return;
 
   const fanRect = fan.getBoundingClientRect();
   const sharedRect = shared.getBoundingClientRect();
-  const trackRect = p.track.getBoundingClientRect();
+  const trackRect = trackEl.getBoundingClientRect();
 
   const railX = Math.max(0, sharedRect.right - fanRect.left);
   const railY = sharedRect.top + sharedRect.height / 2 - fanRect.top;
   const branchY = trackRect.top + trackRect.height / 2 - fanRect.top;
   const endX = Math.max(railX, fanRect.width - 14);
 
-  p.journeys.forEach((el, i) => {
-    el.classList.remove('go', 'bad', 'warn');
+  packets.forEach((el, i) => {
+    el.classList.remove('go', 'bad', 'warn', 'info');
     if (i >= count) return;
-    el.classList.toggle('bad', !healthy);
-    el.classList.toggle('warn', healthOnly);
+    for (const c of classes) el.classList.add(c);
     el.style.setProperty('--rail-x', railX + 'px');
     el.style.setProperty('--rail-y', railY + 'px');
     el.style.setProperty('--branch-y', branchY + 'px');
@@ -1433,6 +1451,11 @@ function launchJourneys(p, healthy, count, duration, healthOnly) {
     void el.offsetWidth;
     el.classList.add('go');
   });
+}
+
+function launchJourneys(p, healthy, count, duration, healthOnly) {
+  launchPackets(p.journeys, p.track, count, duration,
+    healthOnly ? ['warn'] : (healthy ? [] : ['bad']));
 }
 
 function refreshPath(animate) {
