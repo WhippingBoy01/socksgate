@@ -363,6 +363,16 @@ func (p *Pool) UpstreamGroup(name string) string {
 	return ""
 }
 
+// RecordDestination attributes a target host to the named upstream.
+func (p *Pool) RecordDestination(upstreamName, host string) {
+	for _, ep := range p.endpoints {
+		if ep.Name == upstreamName {
+			ep.RecordDestination(host)
+			return
+		}
+	}
+}
+
 // RecordBytes attributes relayed bytes to the named upstream.
 func (p *Pool) RecordBytes(upstreamName string, up, down int64) {
 	for _, ep := range p.endpoints {

@@ -35,6 +35,13 @@ func (s *Switcher) UpstreamGroup(name string) string {
 	return ""
 }
 
+// RecordDestination attributes a target host to an upstream in the current pool.
+func (s *Switcher) RecordDestination(upstreamName, host string) {
+	if pool := s.cur.Load(); pool != nil {
+		pool.RecordDestination(upstreamName, host)
+	}
+}
+
 // RecordBytes attributes relayed bytes to an upstream in the current pool.
 func (s *Switcher) RecordBytes(upstreamName string, up, down int64) {
 	if pool := s.cur.Load(); pool != nil {

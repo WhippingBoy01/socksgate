@@ -34,6 +34,12 @@ type ByteRecorder interface {
 	RecordBytes(upstream string, up, down int64)
 }
 
+// DestinationRecorder is optionally implemented by a Dialer to aggregate the
+// targets used through each upstream.
+type DestinationRecorder interface {
+	RecordDestination(upstream, host string)
+}
+
 // FlowAnnotator is optionally implemented by a DestinationResolver to record
 // which upstream, host name and routing group were used for a flow.
 type FlowAnnotator interface {
@@ -207,6 +213,9 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 	}
 	defer upstreamConn.Close()
 
+	if recorder, ok := s.cfg.Dialer.(DestinationRecorder); ok {
+		recorder.RecordDestination(upstreamName, host)
+	}
 	if annotator, ok := s.cfg.Resolver.(FlowAnnotator); ok {
 		group := ""
 		if grouper, ok := s.cfg.Dialer.(UpstreamGrouper); ok {

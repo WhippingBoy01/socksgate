@@ -555,3 +555,28 @@ func TestUngroupedIsDefaultPool(t *testing.T) {
 		t.Fatalf("all-grouped fallback picked %v", ep)
 	}
 }
+
+func TestRecordDestination(t *testing.T) {
+	ep := &Endpoint{Name: "x", healthy: true}
+	ep.RecordDestination("example.com")
+	ep.RecordDestination("example.com")
+	ep.RecordDestination("other.example")
+
+	snap := ep.Snapshot()
+	if len(snap.TopDestinations) != 2 {
+		t.Fatalf("destinations = %+v", snap.TopDestinations)
+	}
+	if snap.TopDestinations[0].Name != "example.com" || snap.TopDestinations[0].Count != 2 {
+		t.Fatalf("top = %+v", snap.TopDestinations[0])
+	}
+
+	for i := 0; i < 200; i++ {
+		ep.RecordDestination("host" + strconv.Itoa(i) + ".example")
+	}
+	if len(ep.destinations) > maxDestinations {
+		t.Fatalf("destination map grew to %d", len(ep.destinations))
+	}
+	if got := len(ep.Snapshot().TopDestinations); got != 5 {
+		t.Fatalf("top destinations = %d, want 5", got)
+	}
+}

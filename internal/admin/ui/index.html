@@ -199,7 +199,24 @@
   td.mono { font-family: var(--font-mono); font-size: 12.5px; }
   .empty td { color: var(--muted); text-align: center; padding: 26px 14px; }
 
-  .path-list { display: grid; gap: 12px; }
+  .path-list { display: grid; gap: 10px; }
+  .path-fanout { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 20px; align-items: stretch; }
+  .path-shared { display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+  .path-shared .path-node { background: var(--panel); }
+  .path-cards-wrap { position: relative; display: flex; flex-direction: column; justify-content: center; }
+  .path-cards-wrap::before {
+    content: ""; position: absolute; left: -14px; top: 18px; bottom: 18px;
+    width: 1px; background: var(--border-strong);
+  }
+  .path-branch { position: relative; }
+  .path-branch::before {
+    content: ""; position: absolute; left: -14px; top: 26px;
+    width: 14px; height: 1px; background: var(--border-strong);
+  }
+  .path-node.dest { min-width: 160px; text-align: left; }
+  .path-node.dest .s {
+    white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.4;
+  }
   .path-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .path-name { font-weight: 600; }
   .path-stats { margin-left: auto; font-size: 12px; }
@@ -525,7 +542,16 @@
           <span><i class="sw other"></i>Other <b id="bypass-other">-</b></span>
         </div>
       </div>
-      <div id="path-cards" class="path-list"></div>
+      <div class="path-fanout">
+        <div class="path-shared" id="path-shared">
+          <div class="path-node shared"><span data-type-icon="ingress"></span><div class="t">ingress</div><div class="s" id="flow-ingress">-</div></div>
+          <div class="path-node shared"><span data-type-icon="bee"></span><div class="t">eBPF</div><div class="s">flow_map</div></div>
+          <div class="path-node shared"><span data-type-icon="intercept"></span><div class="t">intercept</div><div class="s">listener</div></div>
+        </div>
+        <div class="path-cards-wrap">
+          <div id="path-cards" class="path-list"></div>
+        </div>
+      </div>
 
     </div>
 
@@ -1277,11 +1303,7 @@ function pathSignature(list) {
 // pathNodeDefs expands one upstream into the hops it actually uses. A SOCKS
 // proxy reached through a WireGuard tunnel therefore gets two boxes.
 function pathNodeDefs(u) {
-  const defs = [
-    { title: 'ingress', sub: '', icon: 'ingress' },
-    { title: 'eBPF', sub: 'flow_map', icon: 'bee' },
-    { title: 'intercept', sub: 'listener', icon: 'intercept' },
-  ];
+  const defs = [];
   const throughTunnel = u.kind === 'wireguard' || (u.kind === 'socks5' && u.interface);
   if (throughTunnel) {
     defs.push({ title: u.interface || 'wireguard', sub: u.peer_endpoint || 'wireguard', icon: 'wireguard' });
@@ -1289,7 +1311,7 @@ function pathNodeDefs(u) {
   if (u.kind === 'socks5') {
     defs.push({ title: 'socks5', sub: u.hostname || u.server || '?', icon: 'socks' });
   }
-  defs.push({ title: 'target', sub: 'destination', icon: 'target' });
+  defs.push({ title: 'destination', sub: '', icon: 'target', dest: true });
   return defs;
 }
 
@@ -1304,7 +1326,7 @@ function ensurePathCards(list) {
 
   for (const u of list) {
     const card = document.createElement('div');
-    card.className = 'card path-card';
+    card.className = 'card path-branch';
 
     const head = document.createElement('div');
     head.className = 'path-head';
@@ -1348,7 +1370,7 @@ function ensurePathCards(list) {
         links.push(hop);
       }
       const node = document.createElement('div');
-      node.className = 'path-node';
+      node.className = 'path-node' + (def.dest ? ' dest' : '');
       const title = document.createElement('div');
       title.className = 't';
       title.textContent = def.title;
@@ -1374,6 +1396,8 @@ function ensurePathCards(list) {
 function refreshPath(animate) {
   const list = state.upstreams;
   ensurePathCards(list);
+  const ingress = $('flow-ingress');
+  if (ingress) ingress.textContent = state.interface || 'ingress';
   const hint = $('upstreams-hint');
   if (hint) {
     const healthy = list.filter((u) => u.healthy).length;
@@ -1398,15 +1422,28 @@ function refreshPath(animate) {
       fmtNum(Number(u.dial_latency_ms) || 0) + ' ms · ↑' + fmtBytes(u.bytes_up || 0) +
       ' ↓' + fmtBytes(u.bytes_down || 0) + ' · ' + intFmt.format(u.dials || 0) + ' dials';
 
-    p.nodes[0].sub.textContent = state.interface || 'ingress';
-    p.nodes[1].sub.textContent = 'flow_map';
-    p.nodes[2].sub.textContent = 'listener';
-    p.nodes[p.nodes.length - 1].sub.textContent = 'destination';
+    const dest = p.nodes[p.nodes.length - 1];
+    dest.sub.replaceChildren();
+    const tops = (u.top_destinations || []).slice(0, 3);
+    if (!tops.length) {
+      dest.sub.textContent = 'no data yet';
+    } else {
+      for (const d of tops) {
+        const row = document.createElement('div');
+        row.textContent = d.name + ' · ' + intFmt.format(d.count);
+        dest.sub.append(row);
+      }
+    }
 
     for (const hop of p.links) hop.textContent = '';
     const dial = Number(u.dial_latency_ms) || 0;
-    if (p.links.length > 2 && dial > 0) p.links[2].textContent = 'dial ' + fmtNum(dial) + ' ms';
-    if (p.links.length > 0) p.links[p.links.length - 1].textContent = 'rtt ' + fmtNum(Number(u.latency_ms) || 0) + ' ms';
+    const rtt = fmtNum(Number(u.latency_ms) || 0) + ' ms';
+    if (p.links.length === 1) {
+      p.links[0].textContent = (dial > 0 ? 'dial ' + fmtNum(dial) + ' ms · ' : '') + 'rtt ' + rtt;
+    } else if (p.links.length > 1) {
+      if (dial > 0) p.links[0].textContent = 'dial ' + fmtNum(dial) + ' ms';
+      p.links[p.links.length - 1].textContent = 'rtt ' + rtt;
+    }
     p.err.textContent = u.last_error || '';
     p.err.classList.toggle('bad', Boolean(u.last_error));
 
@@ -1537,7 +1574,14 @@ if (window.ResizeObserver) {
   for (const id of ['chart-latency', 'chart-rate', 'chart-cpu', 'chart-mem', 'chart-udp']) ro.observe($(id));
 }
 
+function initTypeIcons() {
+  document.querySelectorAll('[data-type-icon]').forEach((slot) => {
+    slot.replaceWith(typeIcon(slot.dataset.typeIcon));
+  });
+}
+
 renderIconLegend();
+initTypeIcons();
 refreshStatus();
 window.setInterval(() => {
   if (document.hidden) return;

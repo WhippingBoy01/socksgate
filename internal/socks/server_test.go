@@ -78,7 +78,7 @@ func TestServerSniffedHostIsUsed(t *testing.T) {
 		staticResolver: staticResolver{addr: "93.184.216.34:443", dscp: 46},
 		annotated:      make(chan struct{}, 1),
 	}
-	dialer := &fakeDialer{addr: echo, calls: calls, group: "yt"}
+	dialer := &fakeDialer{addr: echo, calls: calls, group: "yt", dest: make(chan string, 1)}
 	addr, _ := startServer(t, Config{
 		Dialer:   dialer,
 		Resolver: resolver,
@@ -122,6 +122,14 @@ func TestServerSniffedHostIsUsed(t *testing.T) {
 	if got := resolver.group(); got != "yt" {
 		t.Fatalf("recorded group = %q, want yt", got)
 	}
+	select {
+	case got := <-dialer.dest:
+		if got != "sniffed.example" {
+			t.Fatalf("recorded destination = %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("destination was not recorded")
+	}
 }
 
 // ---- test helpers -------------------------------------------------------
@@ -133,6 +141,13 @@ type fakeDialer struct {
 	clientIP net.IP
 	dscp     uint8
 	group    string
+	dest     chan string
+}
+
+func (d *fakeDialer) RecordDestination(_, host string) {
+	if d.dest != nil {
+		d.dest <- host
+	}
 }
 
 func (d *fakeDialer) UpstreamGroup(string) string { return d.group }

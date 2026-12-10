@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,22 +51,24 @@ type Endpoint struct {
 
 	Health HealthOptions
 
-	mu          sync.RWMutex
-	bytesUp     atomic.Uint64
-	bytesDown   atomic.Uint64
-	healthy     bool
-	checked     bool
-	latency     time.Duration
-	dialLatency time.Duration
-	okStreak    int
-	failStreak  int
-	lastCheck   time.Time
-	lastError   string
-	cooldown    time.Time
-	checksOK    uint64
-	checksFail  uint64
-	dials       uint64
-	dialFailure uint64
+	mu           sync.RWMutex
+	destMu       sync.Mutex
+	destinations map[string]uint64
+	bytesUp      atomic.Uint64
+	bytesDown    atomic.Uint64
+	healthy      bool
+	checked      bool
+	latency      time.Duration
+	dialLatency  time.Duration
+	okStreak     int
+	failStreak   int
+	lastCheck    time.Time
+	lastError    string
+	cooldown     time.Time
+	checksOK     uint64
+	checksFail   uint64
+	dials        uint64
+	dialFailure  uint64
 }
 
 const failureCooldown = 10 * time.Second
@@ -123,6 +127,59 @@ func NewInterfaceEndpoint(name, iface string, weight int, health HealthOptions) 
 		Health:    health,
 		healthy:   true,
 	}
+}
+
+// DestinationCount is one aggregated target seen through an upstream.
+type DestinationCount struct {
+	Name  string `json:"name"`
+	Count uint64 `json:"count"`
+}
+
+const maxDestinations = 64
+
+// RecordDestination counts a target host used through this upstream.
+func (e *Endpoint) RecordDestination(host string) {
+	if host == "" {
+		return
+	}
+	e.destMu.Lock()
+	defer e.destMu.Unlock()
+	if e.destinations == nil {
+		e.destinations = make(map[string]uint64)
+	}
+	if _, ok := e.destinations[host]; !ok && len(e.destinations) >= maxDestinations {
+		var minKey string
+		min := ^uint64(0)
+		for k, v := range e.destinations {
+			if v < min {
+				min, minKey = v, k
+			}
+		}
+		delete(e.destinations, minKey)
+	}
+	e.destinations[host]++
+}
+
+func (e *Endpoint) topDestinations() []DestinationCount {
+	e.destMu.Lock()
+	defer e.destMu.Unlock()
+	out := make([]DestinationCount, 0, len(e.destinations))
+	for k, v := range e.destinations {
+		out = append(out, DestinationCount{Name: k, Count: v})
+	}
+	slices.SortFunc(out, func(a, b DestinationCount) int {
+		if a.Count != b.Count {
+			if a.Count > b.Count {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	if len(out) > 5 {
+		out = out[:5]
+	}
+	return out
 }
 
 // RecordBytes adds relayed byte counts to this endpoint.
@@ -219,28 +276,29 @@ func (e *Endpoint) recordDial(ok bool, err error, d time.Duration) {
 
 // Snapshot is a point-in-time view of an endpoint for status output.
 type Snapshot struct {
-	Name          string   `json:"name"`
-	Kind          string   `json:"kind"`
-	Hostname      string   `json:"hostname,omitempty"`
-	Server        string   `json:"server,omitempty"`
-	Addresses     []string `json:"addresses,omitempty"`
-	Interface     string   `json:"interface,omitempty"`
-	PeerEndpoint  string   `json:"peer_endpoint,omitempty"`
-	Weight        int      `json:"weight"`
-	Priority      int      `json:"priority"`
-	Group         string   `json:"group,omitempty"`
-	Healthy       bool     `json:"healthy"`
-	Checked       bool     `json:"checked"`
-	LatencyMS     float64  `json:"latency_ms"`
-	DialLatencyMS float64  `json:"dial_latency_ms"`
-	LastCheck     string   `json:"last_check,omitempty"`
-	LastError     string   `json:"last_error,omitempty"`
-	BytesUp       uint64   `json:"bytes_up"`
-	BytesDown     uint64   `json:"bytes_down"`
-	ChecksOK      uint64   `json:"checks_ok"`
-	ChecksFail    uint64   `json:"checks_failed"`
-	Dials         uint64   `json:"dials"`
-	DialFailure   uint64   `json:"dial_failures"`
+	Name            string             `json:"name"`
+	Kind            string             `json:"kind"`
+	Hostname        string             `json:"hostname,omitempty"`
+	Server          string             `json:"server,omitempty"`
+	Addresses       []string           `json:"addresses,omitempty"`
+	Interface       string             `json:"interface,omitempty"`
+	PeerEndpoint    string             `json:"peer_endpoint,omitempty"`
+	Weight          int                `json:"weight"`
+	Priority        int                `json:"priority"`
+	Group           string             `json:"group,omitempty"`
+	Healthy         bool               `json:"healthy"`
+	Checked         bool               `json:"checked"`
+	LatencyMS       float64            `json:"latency_ms"`
+	DialLatencyMS   float64            `json:"dial_latency_ms"`
+	TopDestinations []DestinationCount `json:"top_destinations,omitempty"`
+	LastCheck       string             `json:"last_check,omitempty"`
+	LastError       string             `json:"last_error,omitempty"`
+	BytesUp         uint64             `json:"bytes_up"`
+	BytesDown       uint64             `json:"bytes_down"`
+	ChecksOK        uint64             `json:"checks_ok"`
+	ChecksFail      uint64             `json:"checks_failed"`
+	Dials           uint64             `json:"dials"`
+	DialFailure     uint64             `json:"dial_failures"`
 }
 
 // Snapshot returns a copy of the endpoint state.
@@ -248,27 +306,28 @@ func (e *Endpoint) Snapshot() Snapshot {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	s := Snapshot{
-		Name:          e.Name,
-		Kind:          e.Kind,
-		Hostname:      e.Hostname,
-		Server:        e.Server,
-		Addresses:     append([]string(nil), e.addrs...),
-		Interface:     e.Interface,
-		PeerEndpoint:  e.PeerEndpoint,
-		Weight:        e.Weight,
-		Priority:      e.Priority,
-		Group:         e.Group,
-		Healthy:       e.healthy,
-		Checked:       e.checked,
-		LatencyMS:     float64(e.latency.Microseconds()) / 1000,
-		DialLatencyMS: float64(e.dialLatency.Microseconds()) / 1000,
-		LastError:     e.lastError,
-		BytesUp:       e.bytesUp.Load(),
-		BytesDown:     e.bytesDown.Load(),
-		ChecksOK:      e.checksOK,
-		ChecksFail:    e.checksFail,
-		Dials:         e.dials,
-		DialFailure:   e.dialFailure,
+		Name:            e.Name,
+		Kind:            e.Kind,
+		Hostname:        e.Hostname,
+		Server:          e.Server,
+		Addresses:       append([]string(nil), e.addrs...),
+		Interface:       e.Interface,
+		PeerEndpoint:    e.PeerEndpoint,
+		Weight:          e.Weight,
+		Priority:        e.Priority,
+		Group:           e.Group,
+		Healthy:         e.healthy,
+		Checked:         e.checked,
+		LatencyMS:       float64(e.latency.Microseconds()) / 1000,
+		DialLatencyMS:   float64(e.dialLatency.Microseconds()) / 1000,
+		TopDestinations: e.topDestinations(),
+		LastError:       e.lastError,
+		BytesUp:         e.bytesUp.Load(),
+		BytesDown:       e.bytesDown.Load(),
+		ChecksOK:        e.checksOK,
+		ChecksFail:      e.checksFail,
+		Dials:           e.dials,
+		DialFailure:     e.dialFailure,
 	}
 	if !e.lastCheck.IsZero() {
 		s.LastCheck = e.lastCheck.UTC().Format(time.RFC3339)
