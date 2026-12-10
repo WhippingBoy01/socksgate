@@ -1445,12 +1445,17 @@ function refreshPath(animate) {
       ' ↓' + fmtBytes(u.bytes_down || 0) + ' · ' + intFmt.format(u.dials || 0) + ' dials';
 
     const dest = p.nodes[p.nodes.length - 1];
-    dest.sub.replaceChildren();
     const tops = (u.top_destinations || []).slice(0, 3);
+    dest.sub.replaceChildren();
     if (!tops.length) {
+      dest.title.textContent = 'destination';
       dest.sub.textContent = 'no data yet';
     } else {
-      for (const d of tops) {
+      dest.title.textContent = tops[0].name;
+      const hits = document.createElement('div');
+      hits.textContent = intFmt.format(tops[0].count) + ' hits';
+      dest.sub.append(hits);
+      for (const d of tops.slice(1)) {
         const row = document.createElement('div');
         row.textContent = d.name + ' · ' + intFmt.format(d.count);
         dest.sub.append(row);
