@@ -279,7 +279,7 @@ visualisation of aggregate counters, not a per-packet trace.</p>
   <tr><td>udp</td><td>blue</td><td>eBPF <code>udp_passed_bytes</code> increased (bypassed UDP).</td></tr>
   <tr><td>ipv6</td><td>purple</td><td>eBPF <code>ipv6_bytes</code> increased.</td></tr>
   <tr><td>icmp</td><td>white</td><td>eBPF <code>icmp_bytes</code> increased.</td></tr>
-  <tr><td>drop</td><td>red burst</td><td>eBPF <code>udp_dropped_bytes</code> increased; the packet explodes at eBPF.</td></tr>
+  <tr><td>drop</td><td>red (UDP) / white (ICMP) burst</td><td>eBPF <code>udp_dropped_bytes</code> or <code>icmp_dropped</code> increased; the packet explodes at eBPF.</td></tr>
   <tr><td>tunnel</td><td>white burst</td><td>eBPF <code>icmp_tunneled</code> increased; ICMP was captured for the relay.</td></tr>
 </table>
 
@@ -319,7 +319,7 @@ browsers will warn.</p>
   <li><code>log_level: debug</code> logs every intercepted connection: client, destination, sniffed target, upstream, bytes and duration.</li>
   <li><code>SIGUSR1</code> dumps eBPF counters and up to 256 active flows (client → destination, upstream, group, DSCP, age).</li>
   <li>The web UI shows per-upstream paths, latency/throughput graphs, bypassed traffic (direct card) and live process metrics.</li>
-  <li>The Flows page lists sampled UDP events (source, destination, port, passed/blocked, DNS question name). Passed UDP is sampled 1:64; blocked UDP is always recorded.</li>
+  <li>The Flows page lists sampled UDP, captured or dropped ICMP and sampled other IPv4 protocols (source, destination, port, action, DNS question name). Passed UDP is sampled 1:64; blocked UDP and ICMP decisions are always recorded.</li>
 </ul>
 
 <h2 id="troubleshooting">Troubleshooting</h2>

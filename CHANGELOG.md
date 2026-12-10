@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0] - 2026-12-11
+
+### Added
+- Dropped ICMP packets are listed in the direct view (`icmp · drop`), in
+  addition to captured ones (`icmp · tunnel`).
+- The direct panel summarizes its events by protocol and action.
+
+### Changed
+- The configuration editor fills the remaining viewport height.
+
+### Fixed
+- Dropped ICMP triggers the white ICMP explosion instead of the red UDP one.
+
 ## [0.9.0] - 2026-12-11
 
 ### Added

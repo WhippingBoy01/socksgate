@@ -358,7 +358,7 @@ Each entry has its own health state, so a broken tunnel only removes that
 entry from the rotation. The same routing prerequisites apply: every interface
 needs a route to the SOCKS5 provider.
 
-### UDP blocking
+### UDP handling
 
 `udp_mode` controls forwarded UDP on the intercept interface:
 
@@ -372,8 +372,23 @@ Traffic addressed to the host itself, the proxy's own WireGuard encapsulation
 and host-originated DNS are never affected. Dropping UDP prevents QUIC from
 bypassing the TCP-only proxy.
 
-`0` blocks all forwarded UDP. Traffic addressed to the host itself, the
-proxy's own WireGuard encapsulation and host-originated DNS are not affected.
+### ICMP handling
+
+`icmp_mode` controls forwarded ICMP:
+
+```yaml
+icmp_mode: direct   # direct (default) | drop | tunnel
+```
+
+- `direct` passes ICMP through unchanged.
+- `drop` drops non-local ICMP at eBPF; dropped packets appear in the direct
+  view as `icmp · drop`.
+- `tunnel` captures echo requests and relays them through a healthy WireGuard
+  upstream (shown as `icmp · tunnel`). Only echo request/reply is tunneled;
+  other ICMP types pass through.
+
+ICMP addressed to the host itself is never dropped or captured. SOCKS5
+upstreams cannot carry ICMP.
 This is useful to prevent QUIC from bypassing the TCP-only proxy and leaking
 the client's real IP.
 
@@ -564,7 +579,7 @@ The config editor shows secrets redacted as `__SOCKSGATE_SECRET__`; submitting a
 unchanged placeholder restores the running secret. Saving writes the document
 back to the path socksgate was started with (mode 0600). Changes to
 `upstreams`, `balancing`, `health`, `routing` and `relay.dial_timeout` are
-hot-applied by swapping the upstream pool; `block_udp_ports` and `icmp_mode`
+hot-applied by swapping the upstream pool; `udp_mode` and `icmp_mode`
 update the eBPF datapath, `log_level` updates the logger,
 `sniff`/`relay.idle_timeout` update the listener and admin tokens/GUI update the
 HTTP server live, and `wireguard` reconciles the tunnels in place. Only
