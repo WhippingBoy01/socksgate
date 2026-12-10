@@ -275,6 +275,8 @@ func Attach(cfg Config) (*Redirector, error) {
 		egress:     egress,
 		flow:       coll.Maps[mapFlow],
 		stats:      coll.Maps[mapStats],
+		udpBlock:   coll.Maps[mapUDPBlock],
+		cfgMap:     coll.Maps[mapConfig],
 		udpReader:  udpReader,
 		udpDone:    make(chan struct{}),
 		icmpReader: icmpReader,
