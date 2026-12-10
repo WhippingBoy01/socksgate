@@ -1469,10 +1469,19 @@ function updateTrunk() {
   const fr = fan.getBoundingClientRect();
   const first = cards.children[0].getBoundingClientRect();
   const last = cards.children[cards.children.length - 1].getBoundingClientRect();
+
   const top = first.top + 28 - fr.top;
-  const bottom = last.top + 28 - fr.top;
+  let bottom = last.top + 28 - fr.top;
+  // The packets descend at each branch's track centre, which can be lower
+  // than the stub. Extend the trunk so the last one still lands on it.
+  for (const p of state.path.values()) {
+    const r = p.track.getBoundingClientRect();
+    const centre = r.top + r.height / 2 - fr.top;
+    if (centre > bottom) bottom = centre;
+  }
+
   fan.style.setProperty('--trunk-top', top + 'px');
-  fan.style.setProperty('--trunk-height', Math.max(0, bottom - top) + 'px');
+  fan.style.setProperty('--trunk-height', (Math.max(0, bottom - top) + 1) + 'px');
 }
 
 function updateDirectLink() {
