@@ -213,7 +213,7 @@
     height: 1px; background: var(--border-strong);
   }
   .path-fanout::before {
-    content: ""; position: absolute; left: 50%;
+    content: ""; position: absolute; left: 50%; z-index: 2;
     top: var(--trunk-top, 28px); height: var(--trunk-height, 0);
     width: 1px; background: var(--border-strong);
   }
@@ -254,7 +254,8 @@
   .path-branch { position: relative; }
   .path-branch::before {
     content: ""; position: absolute; left: var(--stub-x, -16px); top: var(--stub-y, 28px);
-    width: calc(-1 * var(--stub-x, -16px)); height: 1px; background: var(--border-strong);
+    width: calc(-1 * var(--stub-x, -16px) + 1px); height: 1px; background: var(--border-strong);
+    z-index: 2;
   }
   /* direct branches from eBPF, not from the intercept trunk */
   .bypass-card::before { display: none; }
@@ -1486,8 +1487,9 @@ function updateTrunk() {
   }
   if (top === Infinity) return;
 
-  fan.style.setProperty('--trunk-top', top + 'px');
-  fan.style.setProperty('--trunk-height', Math.max(0, bottom - top) + 'px');
+  // 1px overlap hides antialiasing seams where the lines meet.
+  fan.style.setProperty('--trunk-top', (top - 1) + 'px');
+  fan.style.setProperty('--trunk-height', Math.max(0, bottom - top + 2) + 'px');
 }
 
 function updateDirectLink() {
