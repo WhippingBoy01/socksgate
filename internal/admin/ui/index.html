@@ -200,35 +200,24 @@
   .empty td { color: var(--muted); text-align: center; padding: 26px 14px; }
 
   .path-list { display: grid; gap: 10px; }
-  .path-fanout {
-    position: relative; display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0; align-items: stretch;
-    --rail-node: 240px; --rail-bus: 252px;
-  }
-  @media (max-width: 1100px) {
-    .path-fanout { --rail-node: 170px; --rail-bus: 182px; }
-  }
+  .path-fanout { position: relative; }
   .path-shared {
-    position: relative; display: flex; flex-direction: column;
-    justify-content: center; align-items: flex-start; gap: 10px;
+    position: relative; display: flex; align-items: center; gap: 6px; width: 50%;
   }
   .path-shared .path-node {
-    position: relative; z-index: 1;
-    width: var(--rail-node); max-width: 70%; background: var(--panel);
-  }
-  .path-shared .path-node::after {
-    content: ""; position: absolute; top: 50%; height: 1px;
-    left: 100%; width: calc(var(--rail-bus) - var(--rail-node));
-    background: var(--border-strong);
+    position: relative; z-index: 1; flex: 1 1 0; min-width: 0; background: var(--panel);
   }
   .path-shared::before {
-    content: ""; position: absolute; left: var(--rail-bus); top: 0; bottom: 0;
+    content: ""; position: absolute; left: 0; right: 0; top: 50%;
+    height: 1px; background: var(--border-strong);
+  }
+  .path-fanout::before {
+    content: ""; position: absolute; left: 50%; top: 28px; bottom: 18px;
     width: 1px; background: var(--border-strong);
   }
   .rail-packet {
-    position: absolute; left: var(--rail-bus); top: 0; z-index: 2;
-    width: 14px; height: 9px; margin-left: -7px; margin-top: -4.5px;
+    position: absolute; left: 0; top: 50%; z-index: 2;
+    width: 14px; height: 9px; margin-top: -4.5px;
     border-radius: 2px; background: var(--accent); opacity: 0; pointer-events: none;
     box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 55%, transparent);
     will-change: transform, opacity;
@@ -240,24 +229,12 @@
   }
   .rail-packet.run { animation: rail-travel 1.7s linear infinite; }
   @keyframes rail-travel {
-    0% { transform: translateY(0); opacity: 0; }
+    0% { transform: translateX(0); opacity: 0; }
     10% { opacity: 1; }
     85% { opacity: 1; }
-    100% { transform: translateY(var(--rail-travel, 0px)); opacity: 0; }
+    100% { transform: translateX(var(--rail-travel, 0px)); opacity: 0; }
   }
-  .path-fanout::after {
-    content: ""; position: absolute; top: 50%; height: 1px;
-    left: var(--rail-bus); width: max(0px, calc(50% - var(--rail-bus)));
-    background: var(--border-strong);
-  }
-  .path-cards-wrap {
-    position: relative; display: flex; flex-direction: column;
-    justify-content: center; padding-left: 16px;
-  }
-  .path-cards-wrap::before {
-    content: ""; position: absolute; left: 0; top: 18px; bottom: 18px;
-    width: 1px; background: var(--border-strong);
-  }
+  .path-cards-wrap { position: relative; margin-left: 50%; padding-left: 16px; }
   .path-branch { position: relative; }
   .path-branch::before {
     content: ""; position: absolute; left: -16px; top: 28px;
@@ -1556,7 +1533,7 @@ function refreshPath(animate) {
   const rail = $('rail-packet');
   if (rail) {
     const shared = $('path-shared');
-    if (shared) rail.style.setProperty('--rail-travel', Math.max(0, shared.clientHeight - 9) + 'px');
+    if (shared) rail.style.setProperty('--rail-travel', Math.max(0, shared.clientWidth - 14) + 'px');
     if (anyPulse) {
       rail.classList.add('run');
       clearTimeout(state.railTimer);
