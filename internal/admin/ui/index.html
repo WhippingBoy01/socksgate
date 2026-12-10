@@ -708,9 +708,9 @@
       <span class="path" id="config-path">-</span>
       <span class="dirty" id="config-dirty">unsaved changes</span>
       <span class="spacer" style="flex:1"></span>
-      <label class="token-field" style="color:var(--muted)"><input id="config-persist" type="checkbox" checked> Write to disk</label>
-      <button id="config-save" type="button" class="primary">Save &amp; apply</button>
-      <button id="config-reload" type="button" class="ghost" title="Re-read the saved configuration">Reload from disk</button>
+      <button id="config-apply" type="button" class="primary" title="Apply to the running process (lost on restart)">Apply</button>
+      <button id="config-save" type="button" title="Apply and write to disk">Save</button>
+      <button id="config-reload" type="button" class="ghost" title="Discard local edits and reload the running configuration">Reload</button>
     </div>
     <p class="hint" style="margin:0 0 10px">
       Upstreams, balancing, health, routing, sniff, relay timeouts, block_udp_ports, log_level, admin token/GUI and tunnel_icmp apply immediately.
@@ -1176,7 +1176,7 @@ function updateHighlight() {
 }
 
 function setConfigBusy(busy) {
-  for (const id of ['config-save', 'config-reload']) {
+  for (const id of ['config-apply', 'config-save', 'config-reload']) {
     $(id).disabled = busy;
   }
 }
@@ -1212,8 +1212,7 @@ async function loadConfig() {
 }
 
 
-async function saveConfig() {
-  const persist = $('config-persist').checked;
+async function applyConfig(persist) {
   const yaml = $('config-yaml').value;
   setConfigBusy(true);
   try {
@@ -1917,14 +1916,19 @@ document.querySelectorAll('#tab-flows th .sort').forEach((btn) => {
   });
 });
 
-$('config-save').addEventListener('click', saveConfig);
+$('config-apply').addEventListener('click', () => applyConfig(false));
+$('config-save').addEventListener('click', () => applyConfig(true));
 $('config-reload').addEventListener('click', loadConfig);
 $('config-yaml').addEventListener('input', () => { setDirty(true); configErrorLine = 0; updateHighlight(); });
 $('config-yaml').addEventListener('scroll', syncEditorScroll);
 $('config-yaml').addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
     ev.preventDefault();
-    saveConfig();
+    applyConfig(true);
+  }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+    ev.preventDefault();
+    applyConfig(false);
   }
 });
 
