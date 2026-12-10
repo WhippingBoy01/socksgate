@@ -1510,7 +1510,6 @@ function refreshPath(animate) {
     const healthPulse = prevChecks !== null && checks > prevChecks;
 
     p.track.style.setProperty('--travel', Math.max(0, p.track.scrollWidth - 14) + 'px');
-    for (const dot of p.dots) dot.classList.toggle('bad', !u.healthy);
 
     if (animate && (dataPulse || healthPulse)) {
       const healthOnly = healthPulse && !dataPulse;
