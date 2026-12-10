@@ -154,6 +154,7 @@ func (p *Pool) Snapshots() []Snapshot {
 
 func (p *Pool) candidates(exclude map[*Endpoint]struct{}, group string) []*Endpoint {
 	var healthy, all []*Endpoint
+	hasUngrouped := false
 	for _, ep := range p.endpoints {
 		if _, skip := exclude[ep]; skip {
 			continue
@@ -161,10 +162,21 @@ func (p *Pool) candidates(exclude map[*Endpoint]struct{}, group string) []*Endpo
 		if group != "" && ep.Group != group {
 			continue
 		}
+		if ep.Group == "" {
+			hasUngrouped = true
+		}
 		all = append(all, ep)
 		if ep.Healthy() {
 			healthy = append(healthy, ep)
 		}
+	}
+
+	// Ungrouped upstreams are the default pool. Grouped upstreams only serve
+	// traffic that a routing rule sends to their group (or everything, when
+	// no ungrouped upstream exists at all).
+	if group == "" && hasUngrouped {
+		healthy = keepUngrouped(healthy)
+		all = keepUngrouped(all)
 	}
 
 	list := healthy
@@ -215,7 +227,7 @@ func (p *Pool) pick(exclude map[*Endpoint]struct{}, clientKey, group string) *En
 	if len(list) == 0 && group != "" {
 		group = p.opts.FallbackGroup
 		list = p.candidates(exclude, group)
-		if len(list) == 0 && group != "" {
+		if len(list) == 0 {
 			group = ""
 			list = p.candidates(exclude, group)
 		}
@@ -265,6 +277,17 @@ func weightedPick(list []*Endpoint) *Endpoint {
 		}
 	}
 	return list[len(list)-1]
+}
+
+func keepUngrouped(list []*Endpoint) []*Endpoint {
+	n := 0
+	for _, ep := range list {
+		if ep.Group == "" {
+			list[n] = ep
+			n++
+		}
+	}
+	return list[:n]
 }
 
 // pickSticky keeps a client on the same upstream for StickyTTL, as long as

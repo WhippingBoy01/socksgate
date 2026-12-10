@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+- Grouped upstreams are no longer part of the default pool: ungrouped
+  upstreams serve unmatched traffic, so only the special upstreams need a
+  `group`.
+
 ### Fixed
 - WireGuard upstreams no longer require `interface`; it defaults to the
   upstream `name`.

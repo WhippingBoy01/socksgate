@@ -288,10 +288,14 @@ program would see the unmarked packet; mark on the sender or an upstream
 firewall instead. A Cisco FTD that marks traffic before it reaches the gateway
 works as expected.
 
-If no rule matches, all upstreams are candidates. If the matched group has no
-usable upstream, `routing_fallback_group` is tried, and finally all upstreams.
-Routing happens before health, priority, weight and sticky selection, so those
-still apply within the chosen group.
+Upstreams **without** a group form the default pool. Grouped upstreams are
+only used when a rule selects their group (or when no ungrouped upstream
+exists at all), so you only need to set `group` on the upstreams that should
+serve special traffic.
+
+If the matched group has no usable upstream, `routing_fallback_group` is
+tried, then the default pool. Routing happens before health, priority, weight
+and sticky selection, so those still apply within the chosen group.
 
 ### Multiple WireGuard tunnels
 

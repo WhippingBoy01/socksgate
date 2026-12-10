@@ -528,3 +528,30 @@ func TestStickyPerGroup(t *testing.T) {
 		}
 	}
 }
+
+func TestUngroupedIsDefaultPool(t *testing.T) {
+	def := &Endpoint{Name: "default", Weight: 1, healthy: true}
+	yt := &Endpoint{Name: "yt", Weight: 1, healthy: true, Group: "youtube"}
+	p := NewPool([]*Endpoint{yt, def}, Options{Strategy: "round_robin", MaxAttempts: 1})
+
+	for range 20 {
+		if ep := p.pick(nil, "", ""); ep != def {
+			t.Fatalf("default pool picked %v, want the ungrouped upstream", ep)
+		}
+	}
+	for range 20 {
+		if ep := p.pick(nil, "", "youtube"); ep != yt {
+			t.Fatalf("youtube group picked %v", ep)
+		}
+	}
+	// A matched group with nothing usable falls back to the default pool.
+	if ep := p.pick(nil, "", "missing"); ep != def {
+		t.Fatalf("fallback picked %v, want the ungrouped upstream", ep)
+	}
+
+	// If everything is grouped, the default lookup falls back to all.
+	p2 := NewPool([]*Endpoint{yt}, Options{Strategy: "round_robin", MaxAttempts: 1})
+	if ep := p2.pick(nil, "", ""); ep != yt {
+		t.Fatalf("all-grouped fallback picked %v", ep)
+	}
+}

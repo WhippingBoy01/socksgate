@@ -116,7 +116,10 @@ route their traffic through the box; socksgate needs <code>CAP_BPF</code> +
 
 <h2 id="routing">Routing</h2>
 <p>Put upstreams in groups and select a group per connection. The first matching rule
-wins; fields within a rule are ANDed, multiple values in one field are ORed.</p>
+wins; fields within a rule are ANDed, multiple values in one field are ORed.
+Upstreams without a group form the default pool; grouped upstreams are only used
+when a rule selects their group, so only the special upstreams need a
+<code>group</code>.</p>
 <pre><code>upstreams:
   - {name: residential, url: 'socks5://user:pass@provider:1080', group: youtube}
   - {name: tunnel, type: wireguard, interface: wg0, group: default}
