@@ -16,6 +16,7 @@ import (
 
 	"socksgate/internal/admin"
 	"socksgate/internal/config"
+	"socksgate/internal/icmprelay"
 	"socksgate/internal/redirect"
 	"socksgate/internal/resources"
 	"socksgate/internal/sniff"
@@ -42,6 +43,7 @@ type Options struct {
 	Started       time.Time
 	LogLevel      *slog.LevelVar
 	Live          *socks.LiveConfig
+	AdminSettings *admin.Settings
 }
 
 // Runtime owns the live upstream pool and applies configuration updates.
@@ -61,6 +63,10 @@ type Runtime struct {
 	sampler       *resources.Sampler
 	logLevel      *slog.LevelVar
 	live          *socks.LiveConfig
+	adminSettings *admin.Settings
+	relay         *icmprelay.Relay
+	relayCancel   context.CancelFunc
+	relayDone     chan struct{}
 	started       time.Time
 	version       string
 	iface         string
@@ -82,7 +88,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 	healthCtx, cancel := context.WithCancel(ctx)
 	pool.StartHealthChecks(healthCtx, opts.Logger)
 
-	return &Runtime{
+	rt := &Runtime{
 		baseCtx:       ctx,
 		cfgPath:       opts.ConfigPath,
 		cfg:           opts.Config,
@@ -95,12 +101,56 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		sampler:       resources.NewSampler(opts.Resources),
 		logLevel:      opts.LogLevel,
 		live:          opts.Live,
+		adminSettings: opts.AdminSettings,
 		started:       opts.Started,
 		version:       opts.Version,
 		iface:         opts.Interface,
 		interceptAddr: opts.InterceptAddr,
 		localIPs:      opts.LocalIPs,
-	}, nil
+	}
+
+	if opts.Config.TunnelICMP {
+		if err := rt.startRelay(); err != nil {
+			cancel()
+			return nil, err
+		}
+	}
+	return rt, nil
+}
+
+func (r *Runtime) startRelay() error {
+	if r.redirector == nil {
+		return fmt.Errorf("ICMP relay requires the eBPF datapath")
+	}
+	relay, err := icmprelay.New(r.logger, r.switcher.WireGuardInterfaces)
+	if err != nil {
+		return fmt.Errorf("start ICMP relay: %w", err)
+	}
+	ctx, cancel := context.WithCancel(r.baseCtx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		relay.Run(ctx, r.redirector.ICMPPackets())
+	}()
+	r.relay, r.relayCancel, r.relayDone = relay, cancel, done
+	return nil
+}
+
+func (r *Runtime) stopRelay() {
+	if r.relayCancel != nil {
+		r.relayCancel()
+		<-r.relayDone
+		r.relayCancel, r.relayDone = nil, nil
+	}
+	if r.relay != nil {
+		r.relay.Close()
+		r.relay = nil
+	}
+}
+
+// Close stops the ICMP relay.
+func (r *Runtime) Close() {
+	r.stopRelay()
 }
 
 // Switcher returns the dialer used by the proxy listener.
@@ -276,6 +326,35 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 		}
 		applied = append(applied, "relay.idle_timeout")
 	}
+	if r.cfg.Admin.Token != newCfg.Admin.Token ||
+		r.cfg.Admin.ReadonlyToken != newCfg.Admin.ReadonlyToken ||
+		r.cfg.Admin.GUIEnabled() != newCfg.Admin.GUIEnabled() {
+		if r.adminSettings != nil {
+			r.adminSettings.Set(newCfg.Admin.Token, newCfg.Admin.ReadonlyToken, newCfg.Admin.GUIEnabled())
+		}
+		applied = append(applied, "admin.auth")
+	}
+	if r.cfg.TunnelICMP != newCfg.TunnelICMP {
+		if newCfg.TunnelICMP {
+			if err := r.startRelay(); err != nil {
+				return admin.UpdateResult{}, err
+			}
+			if r.redirector != nil {
+				if err := r.redirector.SetTunnelICMP(true); err != nil {
+					r.stopRelay()
+					return admin.UpdateResult{}, fmt.Errorf("update tunnel_icmp: %w", err)
+				}
+			}
+		} else {
+			if r.redirector != nil {
+				if err := r.redirector.SetTunnelICMP(false); err != nil {
+					return admin.UpdateResult{}, fmt.Errorf("update tunnel_icmp: %w", err)
+				}
+			}
+			r.stopRelay()
+		}
+		applied = append(applied, "tunnel_icmp")
+	}
 	if r.cfg.LogLevel != newCfg.LogLevel {
 		if r.logLevel != nil {
 			r.logLevel.Set(newCfg.SlogLevel())
@@ -386,11 +465,11 @@ func changedUpstreamSections(old, new *config.Config) []string {
 
 func restartRequiredFields(old, new *config.Config) []string {
 	var out []string
-	if !reflect.DeepEqual(old.Admin, new.Admin) {
-		out = append(out, "admin")
-	}
-	if old.TunnelICMP != new.TunnelICMP {
-		out = append(out, "tunnel_icmp")
+	if old.Admin.Listen != new.Admin.Listen ||
+		old.Admin.TLSCert != new.Admin.TLSCert ||
+		old.Admin.TLSKey != new.Admin.TLSKey ||
+		!reflect.DeepEqual(old.Admin.TLS, new.Admin.TLS) {
+		out = append(out, "admin.listen")
 	}
 	if !sameSlice(old.WireGuard, new.WireGuard) {
 		out = append(out, "wireguard")

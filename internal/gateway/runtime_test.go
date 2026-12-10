@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"socksgate/internal/admin"
 	"socksgate/internal/config"
 	"socksgate/internal/socks"
 )
@@ -123,7 +124,7 @@ upstreams:
     url: socks5://h:1
 `)
 	got := strings.Join(restartRequiredFields(base, changed), ",")
-	want := "admin,wireguard"
+	want := "admin.listen,wireguard"
 	if got != want {
 		t.Fatalf("restart fields = %q, want %q", got, want)
 	}
@@ -341,6 +342,54 @@ upstreams:
 		found[f] = true
 	}
 	if !found["sniff"] || !found["relay.idle_timeout"] {
+		t.Fatalf("applied = %v", res.Applied)
+	}
+}
+
+func TestRuntimeHotAdminSettings(t *testing.T) {
+	ctx := context.Background()
+	cfg := mustConfig(t, `
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
+`)
+	settings := admin.NewSettings("old", "", true)
+	rt, err := New(ctx, Options{
+		ConfigPath:    filepath.Join(t.TempDir(), "config.yaml"),
+		Config:        cfg,
+		Logger:        slog.Default(),
+		Metrics:       socks.NewMetrics(),
+		InterceptAddr: "127.0.0.1:15001",
+		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
+		Version:       "test",
+		Started:       time.Now(),
+		AdminSettings: settings,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := rt.UpdateConfig([]byte(`
+admin: {token: new, gui: false}
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
+`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, gui := settings.Get()
+	if token != "new" || gui {
+		t.Fatalf("settings = %q gui=%v", token, gui)
+	}
+	if len(res.RestartRequired) != 0 {
+		t.Fatalf("restart_required = %v", res.RestartRequired)
+	}
+	found := false
+	for _, f := range res.Applied {
+		if f == "admin.auth" {
+			found = true
+		}
+	}
+	if !found {
 		t.Fatalf("applied = %v", res.Applied)
 	}
 }

@@ -183,7 +183,7 @@ func TestTCDataPath(t *testing.T) {
 	if ret, _, err := ingress.Test(icmp); err != nil || ret != 0 {
 		t.Fatalf("ICMP: ret=%d err=%v, want TC_ACT_OK", ret, err)
 	}
-	rs := &Redirector{flow: flow, stats: coll.Maps[mapStats], udpBlock: coll.Maps[mapUDPBlock]}
+	rs := &Redirector{flow: flow, stats: coll.Maps[mapStats], udpBlock: coll.Maps[mapUDPBlock], cfgMap: coll.Maps[mapConfig]}
 	st, err := rs.Stats()
 	if err != nil {
 		t.Fatal(err)
@@ -247,6 +247,17 @@ func TestTCDataPath(t *testing.T) {
 	}
 	if ret, _, err := ingress.Test(buildUDPPacket(clientIP, 4446, targetIP, 443)); err != nil || ret != 0 {
 		t.Fatalf("UDP/443 after update: ret=%d err=%v, want TC_ACT_OK", ret, err)
+	}
+
+	// ICMP capture can be toggled at runtime.
+	if ret, _, err := ingress.Test(buildICMPPacket(clientIP, targetIP)); err != nil || ret != 0 {
+		t.Fatalf("ICMP before toggle: ret=%d err=%v, want TC_ACT_OK", ret, err)
+	}
+	if err := rs.SetTunnelICMP(true); err != nil {
+		t.Fatal(err)
+	}
+	if ret, _, err := ingress.Test(buildICMPPacket(clientIP, targetIP)); err != nil || ret != 2 {
+		t.Fatalf("ICMP after toggle: ret=%d err=%v, want TC_ACT_SHOT", ret, err)
 	}
 
 	egress := coll.Programs[progEgress]

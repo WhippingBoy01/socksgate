@@ -408,3 +408,29 @@ func TestServeSelfSigned(t *testing.T) {
 		t.Fatal("server did not stop")
 	}
 }
+
+func TestLiveSettings(t *testing.T) {
+	settings := NewSettings("first", "monitor", true)
+	h := New(Deps{Runtime: newFake(), Settings: settings}).Handler()
+
+	if w := do(t, h, "GET", "/api/v1/status", "", "first"); w.Code != http.StatusOK {
+		t.Fatalf("first token: %d", w.Code)
+	}
+	if w := do(t, h, "GET", "/api/v1/status", "", "monitor"); w.Code != http.StatusOK {
+		t.Fatalf("readonly token: %d", w.Code)
+	}
+	if w := do(t, h, "GET", "/api/v1/config", "", "monitor"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("readonly token on config: %d", w.Code)
+	}
+
+	settings.Set("second", "", false)
+	if w := do(t, h, "GET", "/api/v1/status", "", "first"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("old token still accepted: %d", w.Code)
+	}
+	if w := do(t, h, "GET", "/api/v1/status", "", "second"); w.Code != http.StatusOK {
+		t.Fatalf("new token: %d", w.Code)
+	}
+	if w := do(t, h, "GET", "/", "", "second"); strings.Contains(w.Body.String(), "<title>socksgate</title>") {
+		t.Fatal("GUI still served after it was disabled")
+	}
+}

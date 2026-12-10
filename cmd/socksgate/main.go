@@ -22,7 +22,6 @@ import (
 	"socksgate/internal/admin"
 	"socksgate/internal/config"
 	"socksgate/internal/gateway"
-	"socksgate/internal/icmprelay"
 	"socksgate/internal/redirect"
 	"socksgate/internal/resources"
 	"socksgate/internal/sniff"
@@ -135,6 +134,7 @@ func run() int {
 	logger.Info("eBPF redirect attached", "interface", iface.Name, "intercept", interceptAddr, "max_flows", res.FlowEntries(), "block_udp_ports", cfg.BlockUDPPorts)
 
 	metrics := socks.NewMetrics()
+	adminSettings := admin.NewSettings(cfg.Admin.Token, cfg.Admin.ReadonlyToken, cfg.Admin.GUIEnabled())
 	var liveSniff *sniff.Options
 	if cfg.Sniff.Enabled {
 		liveSniff = &sniff.Options{Timeout: cfg.Sniff.Timeout.Std(), MaxBytes: cfg.Sniff.MaxBytes}
@@ -155,24 +155,15 @@ func run() int {
 		Started:       started,
 		LogLevel:      levelVar,
 		Live:          live,
+		AdminSettings: adminSettings,
 	})
 	if err != nil {
 		logger.Error("initialise gateway", "error", err)
 		return 1
 	}
+	defer runtime.Close()
 
 	startDebugDump(ctx, redirector, logger)
-
-	if cfg.TunnelICMP {
-		relay, err := icmprelay.New(logger, runtime.Switcher().WireGuardInterfaces)
-		if err != nil {
-			logger.Error("start ICMP relay", "error", err)
-			return 1
-		}
-		defer relay.Close()
-		go relay.Run(ctx, redirector.ICMPPackets())
-		logger.Info("ICMP tunneling enabled", "note", "echo requests are sent through WireGuard")
-	}
 
 	srv := socks.New(socks.Config{
 		Live:           live,
@@ -219,6 +210,7 @@ func run() int {
 			TLSCert:       cfg.Admin.TLSCert,
 			TLSKey:        cfg.Admin.TLSKey,
 			SelfSigned:    useTLS && cfg.Admin.TLSCert == "",
+			Settings:      adminSettings,
 			SelfSignedDir: func() string {
 				if useTLS && cfg.Admin.TLSCert == "" {
 					return filepath.Dir(*configPath)

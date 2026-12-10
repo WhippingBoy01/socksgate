@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"socksgate/internal/redirect"
@@ -120,6 +121,35 @@ type UpdateResult struct {
 	RestartRequired []string `json:"restart_required"`
 }
 
+// Settings holds admin values that can change at runtime.
+type Settings struct {
+	mu       sync.RWMutex
+	token    string
+	readonly string
+	gui      bool
+}
+
+// NewSettings creates live admin settings.
+func NewSettings(token, readonly string, gui bool) *Settings {
+	s := &Settings{}
+	s.Set(token, readonly, gui)
+	return s
+}
+
+// Get returns the current values.
+func (s *Settings) Get() (token, readonly string, gui bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.token, s.readonly, s.gui
+}
+
+// Set replaces the current values.
+func (s *Settings) Set(token, readonly string, gui bool) {
+	s.mu.Lock()
+	s.token, s.readonly, s.gui = token, readonly, gui
+	s.mu.Unlock()
+}
+
 // Deps are the admin server dependencies.
 type Deps struct {
 	Runtime Runtime
@@ -128,6 +158,9 @@ type Deps struct {
 	// ReadonlyToken only authenticates the read-only monitoring endpoints.
 	ReadonlyToken string
 	GUI           bool
+	// Settings overrides Token, ReadonlyToken and GUI when set, so they can
+	// change at runtime.
+	Settings *Settings
 	// TLSCert and TLSKey enable HTTPS when both are set.
 	TLSCert string
 	TLSKey  string
@@ -233,9 +266,6 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 // auth requires the main bearer token. When no token is configured the
 // endpoint is open (the caller restricts that to loopback addresses).
 func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
-	if s.deps.Token == "" {
-		return h
-	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.tokenMatches(r, false) {
 			unauthorized(w)
@@ -247,9 +277,6 @@ func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
 
 // authRead accepts the main token or, when configured, the read-only token.
 func (s *Server) authRead(h http.HandlerFunc) http.HandlerFunc {
-	if s.deps.Token == "" {
-		return h
-	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.tokenMatches(r, true) {
 			unauthorized(w)
@@ -262,16 +289,20 @@ func (s *Server) authRead(h http.HandlerFunc) http.HandlerFunc {
 // tokenMatches reports whether the request carries a valid bearer token.
 // With allowReadonly, the read-only token is accepted as well.
 func (s *Server) tokenMatches(r *http.Request, allowReadonly bool) bool {
+	token, readonly, _ := s.settings()
+	if token == "" {
+		return true // authentication disabled
+	}
 	const prefix = "Bearer "
 	header := r.Header.Get("Authorization")
 	if !strings.HasPrefix(header, prefix) {
 		return false
 	}
 	got := header[len(prefix):]
-	if tokenEqual(got, s.deps.Token) {
+	if tokenEqual(got, token) {
 		return true
 	}
-	return allowReadonly && s.deps.ReadonlyToken != "" && tokenEqual(got, s.deps.ReadonlyToken)
+	return allowReadonly && readonly != "" && tokenEqual(got, readonly)
 }
 
 // tokenEqual compares two tokens in constant time, independent of length.
@@ -514,12 +545,24 @@ func (s *Server) handleDocumentation(w http.ResponseWriter, _ *http.Request) {
 	w.Write(documentationHTML)
 }
 
+func (s *Server) settings() (token, readonly string, gui bool) {
+	if s.deps.Settings != nil {
+		return s.deps.Settings.Get()
+	}
+	return s.deps.Token, s.deps.ReadonlyToken, s.deps.GUI
+}
+
+func (s *Server) gui() bool {
+	_, _, gui := s.settings()
+	return gui
+}
+
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
-	if !s.deps.GUI {
+	if !s.gui() {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprintln(w, "socksgate API: /api/v1/status, /api/v1/monitor, /metrics, /api/openapi.yaml, /api/docs")
 		return

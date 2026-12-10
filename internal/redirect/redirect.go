@@ -137,6 +137,7 @@ type Redirector struct {
 	flow     *ebpf.Map
 	stats    *ebpf.Map
 	udpBlock *ebpf.Map
+	cfgMap   *ebpf.Map
 
 	udpReader  *ringbuf.Reader
 	udpDone    chan struct{}
@@ -353,6 +354,24 @@ func (r *Redirector) readUDPEvents() {
 		}
 		r.eventsMu.Unlock()
 	}
+}
+
+// SetTunnelICMP toggles ICMP capture in the eBPF datapath at runtime.
+func (r *Redirector) SetTunnelICMP(enabled bool) error {
+	if r.cfgMap == nil {
+		return errors.New("config map unavailable")
+	}
+	var key uint32
+	var value [configValueSize]byte
+	if err := r.cfgMap.Lookup(key, value[:]); err != nil {
+		return err
+	}
+	if enabled {
+		value[6] = 1
+	} else {
+		value[6] = 0
+	}
+	return r.cfgMap.Update(key, value[:], ebpf.UpdateExist)
 }
 
 // UpdateUDPBlock replaces the set of blocked UDP destination ports at runtime.
