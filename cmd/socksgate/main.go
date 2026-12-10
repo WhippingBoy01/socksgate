@@ -29,7 +29,7 @@ import (
 )
 
 // version is overridden at release time with -X main.version=...
-var version = "0.6.1"
+var version = "0.7.0"
 
 func main() { os.Exit(run()) }
 

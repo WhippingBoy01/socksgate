@@ -2,7 +2,16 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Added
+- Animated upstream path view: multiple packet pulses scaled by throughput,
+  yellow pulses for health probes and a packet colour legend.
+
 ### Changed
+- `selection` is renamed to `balancing` (breaking): `balancing.strategy`,
+  `max_attempts`, `allow_unhealthy`, `sticky_ttl`. Old documents report the
+  rename instead of silently ignoring it.
 - `allowed_ips` on WireGuard peers is optional and defaults to a full tunnel
   (`0.0.0.0/0`, `::/0`).
 - Grouped upstreams are no longer part of the default pool: ungrouped
@@ -12,6 +21,10 @@
 ### Fixed
 - WireGuard upstreams no longer require `interface`; it defaults to the
   upstream `name`.
+
+### Documentation
+- Expanded health-check, relay and balancing references; added a release
+  procedure.
 
 ## [0.6.1] - 2026-12-09
 
