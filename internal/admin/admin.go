@@ -38,7 +38,7 @@ type Runtime interface {
 	Status() Status
 	Upstreams() []upstream.Snapshot
 	Flows(limit int, filter redirect.FlowFilter) ([]redirect.Flow, bool, error)
-	UDPEvents(limit int) []redirect.UDPEvent
+	PacketEvents(limit int) []redirect.PacketEvent
 	Ready() bool
 	ConfigDocument() (ConfigDocument, error)
 	ValidateConfig(yaml []byte) error
@@ -339,7 +339,7 @@ func (s *Server) handleUDPEvents(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
-	writeJSON(w, s.deps.Runtime.UDPEvents(limit))
+	writeJSON(w, s.deps.Runtime.PacketEvents(limit))
 }
 
 type flowsResponse struct {

@@ -72,7 +72,7 @@ struct udp_event {
 	__u16 dport;
 	__u16 len;
 	__u8 action; // 0 = blocked, 1 = passed
-	__u8 pad;
+	__u8 proto;  // IPPROTO_*
 	__u8 payload[64]; // UDP payload sample (DNS questions)
 };
 
@@ -269,6 +269,7 @@ static __always_inline void emit_udp(struct __sk_buff *skb, struct packet *p, __
 	ev.dport = udp->dest;
 	ev.len = skb->len;
 	ev.action = action;
+	ev.proto = IPPROTO_UDP;
 
 	if (ev.dport == bpf_htons(53) || ev.sport == bpf_htons(53))
 		bpf_skb_load_bytes(skb, p->l4_off + sizeof(struct udphdr), ev.payload, sizeof(ev.payload));

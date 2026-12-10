@@ -143,24 +143,26 @@ type Redirector struct {
 	icmpDone   chan struct{}
 	icmpCh     chan ICMPPacket
 	eventsMu   sync.Mutex
-	events     []udpSample
+	events     []packetSample
 }
 
-// UDPEvent is a sampled UDP packet seen on the intercept interface.
-type UDPEvent struct {
+// PacketEvent is a packet seen on the intercept interface (sampled UDP or a
+// captured ICMP echo request).
+type PacketEvent struct {
 	SourceIP        net.IP  `json:"source_ip"`
 	SourcePort      uint16  `json:"source_port"`
 	DestinationIP   net.IP  `json:"destination_ip"`
 	DestinationPort uint16  `json:"destination_port"`
 	Bytes           uint16  `json:"bytes"`
 	Action          string  `json:"action"`
+	Protocol        string  `json:"protocol"`
 	Domain          string  `json:"domain,omitempty"`
 	AgeSeconds      float64 `json:"age_seconds"`
 }
 
-type udpSample struct {
+type packetSample struct {
 	ts uint64
-	ev UDPEvent
+	ev PacketEvent
 }
 
 // Attach loads the eBPF object, populates its configuration maps and attaches
@@ -296,6 +298,18 @@ func (r *Redirector) readICMPEvents() {
 		if pkt == nil {
 			continue
 		}
+		r.eventsMu.Lock()
+		r.events = append(r.events, packetSample{ts: monotonicNow(), ev: PacketEvent{
+			SourceIP:      pkt.SourceIP,
+			DestinationIP: pkt.DestinationIP,
+			Bytes:         uint16(len(pkt.Data)),
+			Action:        "tunnel",
+			Protocol:      "icmp",
+		}})
+		if len(r.events) > udpEventMax {
+			r.events = r.events[len(r.events)-udpEventMax:]
+		}
+		r.eventsMu.Unlock()
 		select {
 		case r.icmpCh <- *pkt:
 		default: // relay is behind; drop rather than block the reader
@@ -327,12 +341,12 @@ func (r *Redirector) readUDPEvents() {
 		if err != nil {
 			return
 		}
-		ev, ts := parseUDPEvent(record.RawSample)
+		ev, ts := parsePacketEvent(record.RawSample)
 		if ev == nil {
 			continue
 		}
 		r.eventsMu.Lock()
-		r.events = append(r.events, udpSample{ts: ts, ev: *ev})
+		r.events = append(r.events, packetSample{ts: ts, ev: *ev})
 		if len(r.events) > udpEventMax {
 			r.events = r.events[len(r.events)-udpEventMax:]
 		}
@@ -341,7 +355,7 @@ func (r *Redirector) readUDPEvents() {
 }
 
 // UDPEvents returns the most recent sampled UDP events, newest first.
-func (r *Redirector) UDPEvents(limit int) []UDPEvent {
+func (r *Redirector) PacketEvents(limit int) []PacketEvent {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -353,7 +367,7 @@ func (r *Redirector) UDPEvents(limit int) []UDPEvent {
 	if limit > n {
 		limit = n
 	}
-	out := make([]UDPEvent, 0, limit)
+	out := make([]PacketEvent, 0, limit)
 	for i := n - 1; i >= n-limit; i-- {
 		sample := r.events[i]
 		ev := sample.ev
@@ -365,16 +379,24 @@ func (r *Redirector) UDPEvents(limit int) []UDPEvent {
 	return out
 }
 
-func parseUDPEvent(raw []byte) (*UDPEvent, uint64) {
+func parsePacketEvent(raw []byte) (*PacketEvent, uint64) {
 	if len(raw) < udpEventSize {
 		return nil, 0
 	}
-	ev := &UDPEvent{
+	ev := &PacketEvent{
 		SourceIP:        net.IPv4(raw[8], raw[9], raw[10], raw[11]),
 		DestinationIP:   net.IPv4(raw[12], raw[13], raw[14], raw[15]),
 		SourcePort:      binary.BigEndian.Uint16(raw[16:18]),
 		DestinationPort: binary.BigEndian.Uint16(raw[18:20]),
 		Bytes:           binary.BigEndian.Uint16(raw[20:22]),
+	}
+	switch raw[23] {
+	case 17:
+		ev.Protocol = "udp"
+	case 1:
+		ev.Protocol = "icmp"
+	default:
+		ev.Protocol = fmt.Sprintf("ip %d", raw[23])
 	}
 	switch raw[22] {
 	case 0:

@@ -87,7 +87,7 @@ func TestParseUDPEvent(t *testing.T) {
 	raw[22] = 1
 	copy(raw[24:], dnsQuery("example.com"))
 
-	ev, ts := parseUDPEvent(raw)
+	ev, ts := parsePacketEvent(raw)
 	if ev == nil {
 		t.Fatal("no event parsed")
 	}

@@ -646,14 +646,14 @@
 
     <div class="section">
       <div class="section-head">
-        <h2>Recent UDP</h2>
-        <span class="hint">sampled – blocked packets are always recorded</span>
+        <h2>direct</h2>
+        <span class="hint">sampled UDP + captured ICMP – blocked packets are always recorded</span>
       </div>
       <div class="table-wrap">
         <table>
           <caption class="sr-only">Recent sampled UDP traffic</caption>
           <thead><tr>
-            <th class="num">Age</th><th>Action</th><th>Source</th><th>Destination</th>
+            <th class="num">Age</th><th>Action</th><th>Protocol</th><th>Source</th><th>Destination</th>
             <th class="num">Port</th><th>Domain</th><th class="num">Bytes</th>
           </tr></thead>
           <tbody id="udp-body"></tbody>
@@ -922,16 +922,17 @@ async function refreshUDPEvents() {
     const tb = $('udp-body');
     tb.replaceChildren();
     if (!events.length) {
-      tb.appendChild(emptyRow(7, 'No sampled UDP traffic'));
+      tb.appendChild(emptyRow(8, 'No sampled traffic'));
       return;
     }
     for (const e of events) {
       const tr = document.createElement('tr');
       td(tr, fmtDur(e.age_seconds), 'num');
       const action = document.createElement('span');
-      action.className = 'badge ' + (e.action === 'blocked' ? 'bad' : 'idle');
-      action.textContent = e.action === 'blocked' ? 'drop' : 'direct';
+      action.className = 'badge ' + (e.action === 'blocked' ? 'bad' : e.action === 'tunnel' ? 'warn' : 'idle');
+      action.textContent = e.action === 'blocked' ? 'drop' : e.action === 'tunnel' ? 'tunnel' : 'direct';
       td(tr, action);
+      td(tr, e.protocol || 'udp', 'mono');
       td(tr, e.source_ip + ':' + e.source_port, 'mono');
       td(tr, e.destination_ip, 'mono');
       td(tr, String(e.destination_port), 'num mono');

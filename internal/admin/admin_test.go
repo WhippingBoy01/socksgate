@@ -46,8 +46,8 @@ func (f *fakeRuntime) ValidateConfig(yaml []byte) error {
 	}
 	return nil
 }
-func (f *fakeRuntime) UDPEvents(int) []redirect.UDPEvent {
-	return []redirect.UDPEvent{{
+func (f *fakeRuntime) PacketEvents(int) []redirect.PacketEvent {
+	return []redirect.PacketEvent{{
 		SourceIP:        []byte{192, 0, 2, 9},
 		SourcePort:      5555,
 		DestinationIP:   []byte{8, 8, 8, 8},

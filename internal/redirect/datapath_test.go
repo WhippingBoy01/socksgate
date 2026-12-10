@@ -203,7 +203,7 @@ func TestTCDataPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read UDP event: %v", err)
 	}
-	ev, _ := parseUDPEvent(record.RawSample)
+	ev, _ := parsePacketEvent(record.RawSample)
 	if ev == nil || ev.Action != "blocked" || ev.DestinationPort != 443 || ev.SourcePort != 4444 {
 		t.Fatalf("UDP event = %+v", ev)
 	}

@@ -130,10 +130,11 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
   /api/v1/udp-events:
     get:
-      summary: Recent sampled UDP packets
+      summary: Recent direct/captured packets
       description: |
-        Blocked UDP packets are always recorded; passed packets are sampled.
-        DNS payloads include the question name.
+        Blocked UDP packets are always recorded; passed UDP is sampled and
+        captured ICMP echo requests are listed with action "tunnel". DNS
+        payloads include the question name.
       parameters:
         - name: limit
           in: query
@@ -310,7 +311,8 @@ components:
         destination_ip: {type: string}
         destination_port: {type: integer}
         bytes: {type: integer}
-        action: {type: string, enum: [blocked, passed, unknown]}
+        action: {type: string, enum: [blocked, passed, tunnel, unknown]}
+        protocol: {type: string, description: "udp, icmp or the IP protocol number"}
         domain: {type: string, description: DNS question name when available}
         age_seconds: {type: number}
     ProcessStats:
