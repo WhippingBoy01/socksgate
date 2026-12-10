@@ -242,6 +242,26 @@
   .journey.bad { background: var(--bad); box-shadow: 0 0 8px color-mix(in srgb, var(--bad) 55%, transparent); }
   .journey.warn { background: var(--warn); box-shadow: 0 0 8px color-mix(in srgb, var(--warn) 55%, transparent); }
   .journey.info { background: #38bdf8; box-shadow: 0 0 8px color-mix(in srgb, #38bdf8 55%, transparent); }
+  .journey.boom {
+    background: var(--bad); box-shadow: 0 0 10px color-mix(in srgb, var(--bad) 70%, transparent);
+    animation: journey-boom var(--duration, .9s) linear var(--delay, 0s) 1;
+  }
+  .journey.boom::after {
+    content: ""; position: absolute; inset: -3px; border-radius: 50%;
+    border: 1px solid var(--bad);
+    animation: boom-ring var(--duration, .9s) linear var(--delay, 0s) 1;
+  }
+  @keyframes journey-boom {
+    0% { transform: translate(0, var(--rail-y, 0px)); opacity: 0; }
+    8% { opacity: 1; }
+    82% { transform: translate(var(--drop-x, 0px), var(--rail-y, 0px)) scale(1); opacity: 1; }
+    100% { transform: translate(var(--drop-x, 0px), var(--rail-y, 0px)) scale(2.4); opacity: 0; }
+  }
+  @keyframes boom-ring {
+    0%, 80% { transform: scale(1); opacity: 0; }
+    88% { opacity: .9; }
+    100% { transform: scale(3); opacity: 0; }
+  }
   .journey.go { animation: journey var(--duration, 1.4s) linear var(--delay, 0s) 1; }
   @keyframes journey {
     0% { transform: translate(0, var(--rail-y, 0px)); opacity: 0; }
@@ -300,6 +320,7 @@
   .pkt.ok { background: var(--ok); }
   .pkt.bad { background: var(--bad); }
   .pkt.warn { background: var(--warn); }
+  .pkt.info { background: #38bdf8; }
   .path-error { margin-top: 8px; font: 12px var(--font-mono); color: var(--muted); }
   .bypass-card { margin-bottom: 10px; }
   .bypass-bar { display: flex; height: 8px; margin-top: 14px; border-radius: 999px; overflow: hidden; background: var(--panel-2); }
@@ -543,6 +564,7 @@
             <span class="item"><i class="pkt ok"></i>data</span>
             <span class="item"><i class="pkt bad"></i>down</span>
             <span class="item"><i class="pkt warn"></i>health</span>
+            <span class="item"><i class="pkt info"></i>udp</span>
           </span>
           <span class="hint" id="upstreams-hint"></span>
         </div>
@@ -688,7 +710,9 @@ const state = {
   path: new Map(),
   pathSig: '',
   bypassPackets: [],
+  boomPackets: [],
   lastBypass: null,
+  lastDrop: null,
   flows: [],
   flowSort: { key: 'age', dir: 1 },
   history: new Map(),
@@ -1319,6 +1343,31 @@ function ensureBypassPackets() {
   }
 }
 
+function ensureBoomPackets() {
+  if (state.boomPackets.length) return;
+  for (let i = 0; i < 3; i++) {
+    const el = document.createElement('span');
+    el.className = 'journey';
+    $('journey-layer').append(el);
+    state.boomPackets.push(el);
+  }
+}
+
+function launchBoom() {
+  ensureBoomPackets();
+  const g = fanGeometry();
+  if (!g) return;
+  state.boomPackets.forEach((el, i) => {
+    el.classList.remove('boom');
+    el.style.setProperty('--drop-x', g.ebpfX + 'px');
+    el.style.setProperty('--rail-y', g.railY + 'px');
+    el.style.setProperty('--duration', (0.8 + i * 0.08).toFixed(2) + 's');
+    el.style.setProperty('--delay', (i * 0.12).toFixed(2) + 's');
+    void el.offsetWidth;
+    el.classList.add('boom');
+  });
+}
+
 function updateBypass(e) {
   const vals = {
     udp: e ? e.udp_passed_bytes || 0 : 0,
@@ -1335,6 +1384,11 @@ function updateBypass(e) {
     launchPackets(state.bypassPackets, document.querySelector('.bypass-bar'), 3, 1.4, ['info'],
       g ? g.ebpfX : undefined);
   }
+
+  const drop = vals.drop;
+  const prevDrop = state.lastDrop;
+  state.lastDrop = drop;
+  if (prevDrop !== null && drop > prevDrop) launchBoom();
   $('bypass-total').textContent = total ? fmtBytes(total) + ' bypassed' : 'no bypassed traffic';
   for (const [key, id] of [['udp', 'bypass-udp'], ['drop', 'bypass-udp-drop'], ['ipv6', 'bypass-ipv6'], ['other', 'bypass-other']]) {
     $(id).textContent = fmtBytes(vals[key]);
