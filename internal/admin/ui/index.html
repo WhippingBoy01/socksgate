@@ -255,6 +255,8 @@
     content: ""; position: absolute; left: -16px; top: 28px;
     width: 16px; height: 1px; background: var(--border-strong);
   }
+  /* direct branches from eBPF, not from the intercept trunk */
+  .bypass-card::before { display: none; }
   .path-track::before {
     content: ""; position: absolute; left: 0; right: 0; top: 50%;
     height: 1px; background: var(--border-strong);
