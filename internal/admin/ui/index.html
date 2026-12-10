@@ -344,7 +344,8 @@
   .pkt.v6 { background: #c084fc; }
   .pkt.icmp { background: #e5e7eb; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); }
   .path-error { margin-top: 8px; font: 12px var(--font-mono); color: var(--muted); }
-  .bypass-card { margin-bottom: 10px; }
+  .bypass-card { margin-bottom: 0; }
+  .path-cards-wrap .section-head { margin: 14px 0 8px; }
   .bypass-bar { display: flex; height: 8px; margin-top: 14px; border-radius: 999px; overflow: hidden; background: var(--panel-2); }
   .bypass-bar .seg { height: 100%; width: 0; transition: width .3s ease; }
   .seg.udp, .sw.udp { background: #38bdf8; }
@@ -606,20 +607,6 @@
     </div>
 
     <div class="section">
-      <div class="section-head">
-        <h2>Upstreams</h2>
-        <div class="section-tools">
-          <span class="packet-legend" aria-hidden="true">
-            <span class="item"><i class="pkt ok"></i>data</span>
-            <span class="item"><i class="pkt bad"></i>dropped</span>
-            <span class="item"><i class="pkt warn"></i>health</span>
-            <span class="item"><i class="pkt info"></i>udp</span>
-            <span class="item"><i class="pkt v6"></i>ipv6</span>
-            <span class="item"><i class="pkt icmp"></i>icmp</span>
-          </span>
-          <span class="hint" id="upstreams-hint"></span>
-        </div>
-      </div>
       <div class="path-fanout">
         <div class="path-shared" id="path-shared">
           <div class="path-node shared"><span data-type-icon="ingress"></span><div class="t">ingress</div><div class="s" id="flow-ingress">-</div></div>
@@ -646,6 +633,21 @@
               <span><i class="sw other"></i>Other <b id="bypass-other">-</b></span>
             </div>
           </div>
+          <div class="section-head">
+            <h2>Upstreams</h2>
+            <div class="section-tools">
+              <span class="packet-legend" aria-hidden="true">
+                <span class="item"><i class="pkt ok"></i>data</span>
+                <span class="item"><i class="pkt bad"></i>dropped</span>
+                <span class="item"><i class="pkt warn"></i>health</span>
+                <span class="item"><i class="pkt info"></i>udp</span>
+                <span class="item"><i class="pkt v6"></i>ipv6</span>
+                <span class="item"><i class="pkt icmp"></i>icmp</span>
+              </span>
+              <span class="hint" id="upstreams-hint"></span>
+            </div>
+          </div>
+
           <div id="path-cards" class="path-list"></div>
         </div>
         <div class="direct-link" id="direct-link"></div>
@@ -1514,7 +1516,7 @@ function ensureWhiteBoomPackets() {
 
 function launchBoom(packets, cls) {
   const g = fanGeometry();
-  if (!g) return;
+  if (!g || g.fanRect.width < 10) return;
   packets.forEach((el, i) => {
     el.classList.remove('boom', 'white');
     el.style.setProperty('--drop-x', g.ebpfX + 'px');
@@ -1753,6 +1755,10 @@ function launchPackets(packets, trackEl, count, duration, classes, startX) {
   const fanRect = fan.getBoundingClientRect();
   const sharedRect = shared.getBoundingClientRect();
   const trackRect = trackEl.getBoundingClientRect();
+  if (fanRect.width < 10 || trackRect.width < 10) {
+    packets.forEach((el) => el.classList.remove('go'));
+    return;
+  }
 
   const railX = startX === undefined ? Math.max(0, sharedRect.right - fanRect.left) : startX;
   const railY = sharedRect.top + sharedRect.height / 2 - fanRect.top;
@@ -1877,6 +1883,9 @@ function selectTab(name, focus) {
     t.tabIndex = on ? 0 : -1;
     if (on && focus) t.focus();
     $('tab-' + t.dataset.tab).hidden = !on;
+  }
+  if (name !== 'overview') {
+    document.querySelectorAll('.journey.go').forEach((el) => el.classList.remove('go'));
   }
   if (name === 'flows') refreshFlows();
   if (name === 'overview') { refreshGraphs(); refreshPath(false); }
