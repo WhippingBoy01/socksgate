@@ -1623,7 +1623,7 @@ function refreshPath(animate) {
     p.tune.textContent = 'weight ' + (u.weight || 0) + ' · priority ' + (u.priority || 0);
     p.stats.textContent = 'rtt ' + fmtNum(Number(u.latency_ms) || 0) + ' ms · dial ' +
       fmtNum(Number(u.dial_latency_ms) || 0) + ' ms · ↑' + fmtBytes(u.bytes_up || 0) +
-      ' ↓' + fmtBytes(u.bytes_down || 0) + ' · ' + intFmt.format(u.dials || 0) + ' dials';
+      ' ↓' + fmtBytes(u.bytes_down || 0) + ' · ' + intFmt.format(u.dials || 0) + (u.dials === 1 ? ' dial' : ' dials');
 
     const dest = p.nodes[p.nodes.length - 1];
     const tops = (u.top_destinations || []).slice(0, 3);
@@ -1634,7 +1634,7 @@ function refreshPath(animate) {
     } else {
       dest.title.textContent = tops[0].name;
       const hits = document.createElement('div');
-      hits.textContent = intFmt.format(tops[0].count) + ' hits';
+      hits.textContent = intFmt.format(tops[0].count) + (tops[0].count === 1 ? ' hit' : ' hits');
       dest.sub.append(hits);
       for (const d of tops.slice(1)) {
         const row = document.createElement('div');
