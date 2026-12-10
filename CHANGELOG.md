@@ -2,8 +2,9 @@
 
 ## [Unreleased]
 
-### Changed
-- WireGuard upstreams default their `interface` to the upstream `name`.
+### Fixed
+- WireGuard upstreams no longer require `interface`; it defaults to the
+  upstream `name`.
 
 ## [0.6.1] - 2026-12-09
 
