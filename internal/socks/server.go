@@ -61,7 +61,10 @@ type Config struct {
 	MaxConnections int
 	// Sniff, when non-nil, recovers the host name (TLS SNI / HTTP Host) and
 	// passes it to the upstream SOCKS5 server.
-	Sniff   *sniff.Options
+	Sniff *sniff.Options
+	// Live overrides Sniff and IdleTimeout when set, so both can change at
+	// runtime.
+	Live    *LiveConfig
 	Logger  *slog.Logger
 	Metrics *Metrics
 }
@@ -184,10 +187,16 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 
 	host := dst.IP.String()
 	port := uint16(dst.Port)
+	sniffOpts := s.cfg.Sniff
+	idleTimeout := s.cfg.IdleTimeout
+	if s.cfg.Live != nil {
+		sniffOpts = s.cfg.Live.Sniff()
+		idleTimeout = s.cfg.Live.IdleTimeout()
+	}
 	var buffered []byte
 	var sniffedHost string
-	if s.cfg.Sniff != nil {
-		res := sniff.Read(client, *s.cfg.Sniff)
+	if sniffOpts != nil {
+		res := sniff.Read(client, *sniffOpts)
 		buffered = res.Buffered
 		sniffedHost = res.Host
 		if sniffedHost != "" {
@@ -235,7 +244,7 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 	}
 
 	start := time.Now()
-	up, down := relay(client, upstreamConn, s.cfg.IdleTimeout, s.cfg.Metrics)
+	up, down := relay(client, upstreamConn, idleTimeout, s.cfg.Metrics)
 	if recorder, ok := s.cfg.Dialer.(ByteRecorder); ok {
 		recorder.RecordBytes(upstreamName, up, down)
 	}

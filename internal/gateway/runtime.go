@@ -18,6 +18,7 @@ import (
 	"socksgate/internal/config"
 	"socksgate/internal/redirect"
 	"socksgate/internal/resources"
+	"socksgate/internal/sniff"
 	"socksgate/internal/socks"
 	"socksgate/internal/upstream"
 )
@@ -40,6 +41,7 @@ type Options struct {
 	Version       string
 	Started       time.Time
 	LogLevel      *slog.LevelVar
+	Live          *socks.LiveConfig
 }
 
 // Runtime owns the live upstream pool and applies configuration updates.
@@ -58,6 +60,7 @@ type Runtime struct {
 	healthCancel  context.CancelFunc
 	sampler       *resources.Sampler
 	logLevel      *slog.LevelVar
+	live          *socks.LiveConfig
 	started       time.Time
 	version       string
 	iface         string
@@ -91,6 +94,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		healthCancel:  cancel,
 		sampler:       resources.NewSampler(opts.Resources),
 		logLevel:      opts.LogLevel,
+		live:          opts.Live,
 		started:       opts.Started,
 		version:       opts.Version,
 		iface:         opts.Interface,
@@ -256,6 +260,22 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 		}
 		applied = append(applied, "block_udp_ports")
 	}
+	if !reflect.DeepEqual(r.cfg.Sniff, newCfg.Sniff) {
+		if r.live != nil {
+			var opts *sniff.Options
+			if newCfg.Sniff.Enabled {
+				opts = &sniff.Options{Timeout: newCfg.Sniff.Timeout.Std(), MaxBytes: newCfg.Sniff.MaxBytes}
+			}
+			r.live.SetSniff(opts)
+		}
+		applied = append(applied, "sniff")
+	}
+	if r.cfg.Relay.IdleTimeout != newCfg.Relay.IdleTimeout {
+		if r.live != nil {
+			r.live.SetIdleTimeout(newCfg.Relay.IdleTimeout.Std())
+		}
+		applied = append(applied, "relay.idle_timeout")
+	}
 	if r.cfg.LogLevel != newCfg.LogLevel {
 		if r.logLevel != nil {
 			r.logLevel.Set(newCfg.SlogLevel())
@@ -366,12 +386,6 @@ func changedUpstreamSections(old, new *config.Config) []string {
 
 func restartRequiredFields(old, new *config.Config) []string {
 	var out []string
-	if old.Sniff != new.Sniff {
-		out = append(out, "sniff")
-	}
-	if old.Relay.IdleTimeout != new.Relay.IdleTimeout {
-		out = append(out, "relay.idle_timeout")
-	}
 	if !reflect.DeepEqual(old.Admin, new.Admin) {
 		out = append(out, "admin")
 	}

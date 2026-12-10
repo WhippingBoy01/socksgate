@@ -560,8 +560,8 @@ unchanged placeholder restores the running secret. Saving writes the document
 back to the path socksgate was started with (mode 0600). Changes to
 `upstreams`, `balancing`, `health`, `routing` and `relay.dial_timeout` are
 hot-applied by swapping the upstream pool; `block_udp_ports` updates the eBPF
-map and `log_level` updates the logger live. Changes to `sniff`,
-`relay.idle_timeout`, `admin`, `tunnel_icmp` and `wireguard` need a restart.
+map, `log_level` updates the logger and `sniff`/`relay.idle_timeout` update the
+listener live. Changes to `admin`, `tunnel_icmp` and `wireguard` need a restart.
 
 Web UI: `http://127.0.0.1:9090/` – overview with live CPU, memory, OS threads,
 goroutines and load, per-upstream latency/throughput graphs, active flows

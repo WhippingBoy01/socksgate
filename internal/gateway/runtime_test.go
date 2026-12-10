@@ -123,7 +123,7 @@ upstreams:
     url: socks5://h:1
 `)
 	got := strings.Join(restartRequiredFields(base, changed), ",")
-	want := "sniff,relay.idle_timeout,admin,wireguard"
+	want := "admin,wireguard"
 	if got != want {
 		t.Fatalf("restart fields = %q, want %q", got, want)
 	}
@@ -293,5 +293,54 @@ func TestPinAddresses(t *testing.T) {
 	want := []string{"192.0.2.1:1080", "[2001:db8::1]:1080", "[2001:db8::2]:1080"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("pinned = %v, want %v", got, want)
+	}
+}
+
+func TestRuntimeLiveConfig(t *testing.T) {
+	ctx := context.Background()
+	cfg := mustConfig(t, `
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
+`)
+	live := socks.NewLiveConfig(nil, 0)
+	rt, err := New(ctx, Options{
+		ConfigPath:    filepath.Join(t.TempDir(), "config.yaml"),
+		Config:        cfg,
+		Logger:        slog.Default(),
+		Metrics:       socks.NewMetrics(),
+		InterceptAddr: "127.0.0.1:15001",
+		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
+		Version:       "test",
+		Started:       time.Now(),
+		Live:          live,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := rt.UpdateConfig([]byte(`
+sniff: {enabled: true, timeout: 50ms, max_bytes: 2048}
+relay: {idle_timeout: 7s}
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
+`), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live.Sniff() == nil || live.Sniff().MaxBytes != 2048 {
+		t.Fatalf("sniff not applied: %+v", live.Sniff())
+	}
+	if live.IdleTimeout() != 7*time.Second {
+		t.Fatalf("idle timeout = %v", live.IdleTimeout())
+	}
+	if len(res.RestartRequired) != 0 {
+		t.Fatalf("restart_required = %v", res.RestartRequired)
+	}
+	found := map[string]bool{}
+	for _, f := range res.Applied {
+		found[f] = true
+	}
+	if !found["sniff"] || !found["relay.idle_timeout"] {
+		t.Fatalf("applied = %v", res.Applied)
 	}
 }

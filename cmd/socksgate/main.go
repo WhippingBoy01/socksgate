@@ -135,6 +135,12 @@ func run() int {
 	logger.Info("eBPF redirect attached", "interface", iface.Name, "intercept", interceptAddr, "max_flows", res.FlowEntries(), "block_udp_ports", cfg.BlockUDPPorts)
 
 	metrics := socks.NewMetrics()
+	var liveSniff *sniff.Options
+	if cfg.Sniff.Enabled {
+		liveSniff = &sniff.Options{Timeout: cfg.Sniff.Timeout.Std(), MaxBytes: cfg.Sniff.MaxBytes}
+	}
+	live := socks.NewLiveConfig(liveSniff, cfg.Relay.IdleTimeout.Std())
+
 	runtime, err := gateway.New(ctx, gateway.Options{
 		ConfigPath:    *configPath,
 		Config:        cfg,
@@ -148,6 +154,7 @@ func run() int {
 		Version:       version,
 		Started:       started,
 		LogLevel:      levelVar,
+		Live:          live,
 	})
 	if err != nil {
 		logger.Error("initialise gateway", "error", err)
@@ -167,16 +174,12 @@ func run() int {
 		logger.Info("ICMP tunneling enabled", "note", "echo requests are sent through WireGuard")
 	}
 
-	var sniffOpts *sniff.Options
-	if cfg.Sniff.Enabled {
-		sniffOpts = &sniff.Options{Timeout: cfg.Sniff.Timeout.Std(), MaxBytes: cfg.Sniff.MaxBytes}
-	}
 	srv := socks.New(socks.Config{
+		Live:           live,
 		Dialer:         runtime.Switcher(),
 		Resolver:       redirector,
 		IdleTimeout:    cfg.Relay.IdleTimeout.Std(),
 		MaxConnections: res.MaxConnections,
-		Sniff:          sniffOpts,
 		Logger:         logger,
 		Metrics:        metrics,
 	})
