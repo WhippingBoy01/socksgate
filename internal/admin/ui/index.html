@@ -25,6 +25,13 @@
     --ok: #34d399;
     --warn: #fbbf24;
     --bad: #fb7185;
+    --y-key: #7dd3fc;
+    --y-str: #86efac;
+    --y-num: #c4b5fd;
+    --y-bool: #f9a8d4;
+    --y-comment: #64748b;
+    --y-dash: #94a3b8;
+    --y-secret: #fbbf24;
     --wireguard: #d06164;
     --ebpf: #fbbf24;
     --globe: #60a5fa;
@@ -50,6 +57,13 @@
     --ok: #059669;
     --warn: #b45309;
     --bad: #e11d48;
+    --y-key: #0369a1;
+    --y-str: #047857;
+    --y-num: #6d28d9;
+    --y-bool: #be185d;
+    --y-comment: #6b7280;
+    --y-dash: #64748b;
+    --y-secret: #b45309;
     --wireguard: #88171a;
     --ebpf: #b45309;
     --globe: #1d4ed8;
@@ -395,10 +409,33 @@
   .editor-toolbar .path { color: var(--muted); font: 12px var(--font-mono); }
   .dirty { color: var(--warn); font-size: 12px; display: none; }
   .dirty.show { display: inline; }
-  textarea#config-yaml {
-    width: 100%; height: min(58vh, 560px); resize: vertical;
-    font: 13px/1.55 var(--font-mono); background: var(--panel); tab-size: 2;
+  .editor {
+    position: relative; height: min(58vh, 560px); min-height: 260px;
+    background: var(--panel); border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); overflow: hidden;
   }
+  .editor pre, .editor textarea {
+    position: absolute; inset: 0; margin: 0; padding: 12px 14px;
+    font: 13px/1.55 var(--font-mono); tab-size: 2;
+    white-space: pre-wrap; overflow-wrap: break-word;
+    border: 0; background: transparent; overflow: auto;
+  }
+  .editor pre { pointer-events: none; color: var(--text); }
+  .editor textarea {
+    color: transparent; -webkit-text-fill-color: transparent;
+    caret-color: var(--text); resize: none;
+  }
+  .editor textarea::placeholder { color: var(--muted); -webkit-text-fill-color: var(--muted); }
+  .editor textarea::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+  .editor pre::-webkit-scrollbar, .editor textarea::-webkit-scrollbar { width: 0; height: 0; }
+  .editor pre, .editor textarea { scrollbar-width: none; }
+  .y-key { color: var(--y-key); }
+  .y-str { color: var(--y-str); }
+  .y-num { color: var(--y-num); }
+  .y-bool { color: var(--y-bool); }
+  .y-comment { color: var(--y-comment); font-style: italic; }
+  .y-dash { color: var(--y-dash); }
+  .y-secret { color: var(--y-secret); font-weight: 600; }
   pre#config-result {
     margin: 12px 0 0; padding: 12px 14px; min-height: 20px; white-space: pre-wrap;
     background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
@@ -676,7 +713,10 @@
       Upstreams, balancing, health, routing, sniff, relay timeouts, block_udp_ports, log_level, admin token/GUI and tunnel_icmp apply immediately.
       admin listener/TLS needs a restart.
     </p>
-    <textarea id="config-yaml" spellcheck="false" aria-label="Configuration YAML" placeholder="Loading configuration..."></textarea>
+    <div class="editor">
+      <pre id="config-highlight" aria-hidden="true"><code></code></pre>
+      <textarea id="config-yaml" spellcheck="false" aria-label="Configuration YAML" placeholder="Loading configuration..."></textarea>
+    </div>
     <pre id="config-result" aria-live="polite">Not loaded.</pre>
   </section>
 
@@ -1051,6 +1091,67 @@ function renderUpstreamFilter(list) {
   if (names.includes(current)) sel.value = current;
 }
 
+const escHTML = (v) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function yamlValue(v) {
+  const trimmed = v.trim();
+  if (!trimmed) return escHTML(v);
+  if (/^(true|false|null|~|yes|no|on|off)$/i.test(trimmed)) {
+    return '<span class="y-bool">' + escHTML(v) + '</span>';
+  }
+  if (/^-?\d+(\.\d+)?(s|ms|m|h|d)?$/.test(trimmed)) {
+    return '<span class="y-num">' + escHTML(v) + '</span>';
+  }
+  if (trimmed.includes('__SOCKSGATE_SECRET__')) {
+    return '<span class="y-secret">' + escHTML(v) + '</span>';
+  }
+  return '<span class="y-str">' + escHTML(v) + '</span>';
+}
+
+function highlightYAML(src) {
+  const lines = src.split('\n').map((raw) => {
+    let line = raw;
+    let comment = '';
+    const hash = line.search(/(^|\s)#/);
+    if (hash >= 0) {
+      const at = line.indexOf('#', hash);
+      comment = line.slice(at);
+      line = line.slice(0, at);
+    }
+
+    let out = '';
+    const kv = line.match(/^(\s*)(-\s+)?([^:\s][^:]*?)(:)(\s*)(.*)$/);
+    if (kv) {
+      out += escHTML(kv[1]);
+      if (kv[2]) out += '<span class="y-dash">' + escHTML(kv[2]) + '</span>';
+      out += '<span class="y-key">' + escHTML(kv[3]) + '</span>' + escHTML(kv[4] + kv[5]);
+      out += yamlValue(kv[6]);
+    } else {
+      const li = line.match(/^(\s*)(-\s+)(.*)$/);
+      if (li) {
+        out += escHTML(li[1]) + '<span class="y-dash">' + escHTML(li[2]) + '</span>' + yamlValue(li[3]);
+      } else {
+        out += yamlValue(line);
+      }
+    }
+    if (comment) out += '<span class="y-comment">' + escHTML(comment) + '</span>';
+    return out;
+  });
+  return lines.join('\n') + '\n';
+}
+
+function syncEditorScroll() {
+  const ta = $('config-yaml');
+  const pre = $('config-highlight');
+  pre.scrollTop = ta.scrollTop;
+  pre.scrollLeft = ta.scrollLeft;
+}
+
+function updateHighlight() {
+  $('config-highlight').firstElementChild.innerHTML = highlightYAML($('config-yaml').value);
+  syncEditorScroll();
+}
+
 function setConfigBusy(busy) {
   for (const id of ['config-validate', 'config-save', 'config-reload']) {
     $(id).disabled = busy;
@@ -1074,6 +1175,7 @@ async function loadConfig() {
     const doc = await api('/api/v1/config');
     $('config-path').textContent = doc.path;
     $('config-yaml').value = doc.yaml;
+    updateHighlight();
     setDirty(false);
     setConfigResult('Loaded ' + doc.path, 'ok');
     setBanner('');
@@ -1807,7 +1909,14 @@ document.querySelectorAll('#tab-flows th .sort').forEach((btn) => {
 $('config-validate').addEventListener('click', validateConfig);
 $('config-save').addEventListener('click', saveConfig);
 $('config-reload').addEventListener('click', loadConfig);
-$('config-yaml').addEventListener('input', () => setDirty(true));
+$('config-yaml').addEventListener('input', () => { setDirty(true); updateHighlight(); });
+$('config-yaml').addEventListener('scroll', syncEditorScroll);
+$('config-yaml').addEventListener('keydown', (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
+    ev.preventDefault();
+    saveConfig();
+  }
+});
 
 function storedTheme() {
   try { return localStorage.getItem('socksgate.theme'); } catch (e) { return null; }
