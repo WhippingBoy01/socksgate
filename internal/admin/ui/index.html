@@ -71,8 +71,9 @@
     --ring: 0 0 0 3px rgba(13, 148, 136, .25);
   }
   * { box-sizing: border-box; }
-  html { scrollbar-color: var(--border-strong) transparent; }
+  html { scrollbar-color: var(--border-strong) transparent; height: 100%; }
   body {
+    display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
     margin: 0; background: var(--bg); color: var(--text);
     font: 14px/1.5 var(--font-sans);
     -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
@@ -172,7 +173,17 @@
   }
   #banner.show { display: block; }
 
-  main { padding: 22px; width: 100%; }
+  main {
+    flex: 1 1 auto; min-height: 0; width: 100%; overflow: auto;
+    padding: 22px; display: flex; flex-direction: column;
+  }
+  main > section[role="tabpanel"]:not([hidden]) { flex: 1 1 auto; min-height: 0; }
+  #tab-flows:not([hidden]) { display: flex; flex-direction: column; }
+  #tab-flows .flow-split { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  #tab-flows .flow-panel { min-height: 0; }
+  #tab-flows .flow-panel .table-wrap {
+    flex: 1 1 auto; min-height: 0; height: auto; overflow: auto;
+  }
   section[hidden] { display: none; }
   section[role="tabpanel"]:focus { outline: none; }
 
@@ -201,10 +212,10 @@
     gap: 16px; align-items: start; margin-top: 14px;
   }
   .flow-panel { min-width: 0; display: flex; flex-direction: column; }
-  .flow-panel .table-wrap { height: min(52vh, 520px); overflow: auto; }
+  .flow-panel .table-wrap { overflow: auto; }
   @media (max-width: 1100px) {
-    .flow-split { grid-template-columns: 1fr; }
-    .flow-panel .table-wrap { height: auto; max-height: 45vh; }
+    #tab-flows .flow-split { grid-template-columns: 1fr; grid-template-rows: none; }
+    #tab-flows .flow-panel .table-wrap { flex: none; min-height: 180px; max-height: 40vh; }
   }
   .table-wrap {
     overflow-x: auto; background: var(--panel);
@@ -670,6 +681,12 @@
 
   <section id="tab-flows" role="tabpanel" aria-labelledby="tab-btn-flows" hidden>
     <div id="icon-legend" class="icon-legend"></div>
+    <div class="flow-split">
+      <div class="flow-panel">
+        <div class="section-head">
+          <h2>Upstream</h2>
+          <span id="flow-meta" class="hint" aria-live="polite"></span>
+        </div>
     <div class="toolbar">
       <label class="field">Source<input id="flow-src" placeholder="IP, IP:port or CIDR" size="18"></label>
       <label class="field">Destination<input id="flow-dst" placeholder="IP, IP:port or CIDR" size="18"></label>
@@ -680,12 +697,6 @@
       <button id="flows-refresh" type="button">Apply</button>
       <button id="flows-reset" type="button" class="ghost">Reset</button>
     </div>
-    <div class="flow-split">
-      <div class="flow-panel">
-        <div class="section-head">
-          <h2>Upstream</h2>
-          <span id="flow-meta" class="hint" aria-live="polite"></span>
-        </div>
         <div class="table-wrap">
       <table>
         <caption class="sr-only">Active redirect flows</caption>
@@ -707,6 +718,21 @@
         <div class="section-head">
           <h2>direct</h2>
           <span class="hint">sampled UDP + captured ICMP – blocked packets are always recorded</span>
+        </div>
+        <div class="toolbar">
+          <label class="field">Protocol<select id="udp-proto">
+            <option value="">all</option><option value="udp">udp</option><option value="icmp">icmp</option><option value="other">other</option>
+          </select></label>
+          <label class="field">Action<select id="udp-action">
+            <option value="">all</option><option value="direct">direct</option><option value="drop">drop</option><option value="tunnel">tunnel</option>
+          </select></label>
+          <label class="field">Source<input id="udp-src" placeholder="IP or IP:port" size="16"></label>
+          <label class="field">Destination<input id="udp-dst" placeholder="IP" size="14"></label>
+          <label class="field">Port<input id="udp-port" type="number" min="0" max="65535" style="width:80px"></label>
+          <label class="field">Domain<input id="udp-domain" placeholder="substring" size="12"></label>
+          <button id="udp-refresh" type="button">Apply</button>
+          <button id="udp-reset" type="button" class="ghost">Reset</button>
+          <span id="udp-meta" class="meta" aria-live="polite"></span>
         </div>
         <div class="table-wrap">
         <table>
@@ -796,6 +822,7 @@ const state = {
   history: new Map(),
   procHistory: { cpu: [], rss: [] },
   udpHistory: [],
+  udpEvents: [],
   lastSample: null,
 };
 
@@ -980,14 +1007,39 @@ async function refreshFlows() {
 
 async function refreshUDPEvents() {
   try {
-    const events = await api('/api/v1/udp-events?limit=50');
-    const tb = $('udp-body');
-    tb.replaceChildren();
-    if (!events.length) {
-      tb.appendChild(emptyRow(8, 'No sampled traffic'));
-      return;
-    }
-    for (const e of events) {
+    state.udpEvents = await api('/api/v1/udp-events?limit=256');
+    renderUDPEvents();
+  } catch (err) {
+    // The flows fetch already reports connectivity errors.
+  }
+}
+
+function renderUDPEvents() {
+  const proto = $('udp-proto').value;
+  const action = $('udp-action').value;
+  const src = $('udp-src').value.trim();
+  const dst = $('udp-dst').value.trim();
+  const port = $('udp-port').value.trim();
+  const domain = $('udp-domain').value.trim().toLowerCase();
+
+  const events = state.udpEvents.filter((e) => {
+    if (proto === 'other' ? (e.protocol === 'udp' || e.protocol === 'icmp') : (proto && e.protocol !== proto)) return false;
+    if (action && e.action !== action) return false;
+    if (src && !(e.source_ip + ':' + e.source_port).includes(src)) return false;
+    if (dst && !String(e.destination_ip).includes(dst)) return false;
+    if (port && String(e.destination_port) !== port) return false;
+    if (domain && !String(e.domain || '').toLowerCase().includes(domain)) return false;
+    return true;
+  });
+
+  $('udp-meta').textContent = events.length + ' of ' + state.udpEvents.length + ' event(s)';
+  const tb = $('udp-body');
+  tb.replaceChildren();
+  if (!events.length) {
+    tb.appendChild(emptyRow(8, 'No matching traffic'));
+    return;
+  }
+  for (const e of events) {
       const tr = document.createElement('tr');
       td(tr, fmtDur(e.age_seconds), 'num');
       const action = document.createElement('span');
@@ -1002,9 +1054,6 @@ async function refreshUDPEvents() {
       td(tr, fmtBytes(e.bytes), 'num mono');
       tb.appendChild(tr);
     }
-  } catch (err) {
-    // The flows fetch already reports connectivity errors.
-  }
 }
 
 function upstreamLabel(name) {
@@ -1555,9 +1604,12 @@ function updateBypass(e) {
   };
   const drop = e ? e.udp_dropped_bytes || 0 : 0;
   const total = vals.udp + vals.ipv6 + vals.icmp + vals.other;
+  // While the Overview tab is hidden the diagram has no geometry. Keep the
+  // previous baseline so the accumulated change is animated on return.
+  const visible = state.tab === 'overview';
   const prev = state.lastBypass;
-  state.lastBypass = total;
-  if (prev !== null && total > prev) {
+  if (prev === null || visible) state.lastBypass = total;
+  if (visible && prev !== null && total > prev) {
     ensureBypassPackets();
     const g = fanGeometry();
     launchPackets(state.bypassPackets, document.querySelector('.bypass-bar'), 3, 1.4, ['info'],
@@ -1565,21 +1617,21 @@ function updateBypass(e) {
   }
 
   const prevDrop = state.lastDrop;
-  state.lastDrop = drop;
-  if (prevDrop !== null && drop > prevDrop) { ensureBoomPackets(); launchBoom(state.boomPackets); }
+  if (prevDrop === null || visible) state.lastDrop = drop;
+  if (visible && prevDrop !== null && drop > prevDrop) { ensureBoomPackets(); launchBoom(state.boomPackets); }
 
   const icmpTunneled = e ? e.icmp_tunneled || 0 : 0;
   const prevTunneled = state.lastICMPTunneled;
-  state.lastICMPTunneled = icmpTunneled;
-  if (prevTunneled !== null && icmpTunneled > prevTunneled) {
+  if (prevTunneled === null || visible) state.lastICMPTunneled = icmpTunneled;
+  if (visible && prevTunneled !== null && icmpTunneled > prevTunneled) {
     ensureWhiteBoomPackets();
     launchBoom(state.whiteBoomPackets, 'white');
   }
 
   const ipv6 = vals.ipv6;
   const prevIPv6 = state.lastIPv6;
-  state.lastIPv6 = ipv6;
-  if (prevIPv6 !== null && ipv6 > prevIPv6) {
+  if (prevIPv6 === null || visible) state.lastIPv6 = ipv6;
+  if (visible && prevIPv6 !== null && ipv6 > prevIPv6) {
     ensureIPv6Packets();
     const g6 = fanGeometry();
     launchPackets(state.ipv6Packets, document.querySelector('.bypass-bar'), 2, 1.4, ['v6'],
@@ -1588,8 +1640,8 @@ function updateBypass(e) {
 
   const icmp = vals.icmp;
   const prevICMP = state.lastICMP;
-  state.lastICMP = icmp;
-  if (prevICMP !== null && icmp > prevICMP) {
+  if (prevICMP === null || visible) state.lastICMP = icmp;
+  if (visible && prevICMP !== null && icmp > prevICMP) {
     ensureICMPPackets();
     const gi = fanGeometry();
     launchPackets(state.icmpPackets, document.querySelector('.bypass-bar'), 2, 1.4, ['icmp'],
@@ -1921,6 +1973,17 @@ tabs.forEach((t, i) => {
 });
 
 $('flows-refresh').addEventListener('click', refreshFlows);
+$('udp-refresh').addEventListener('click', renderUDPEvents);
+$('udp-reset').addEventListener('click', () => {
+  for (const id of ['udp-proto', 'udp-action', 'udp-src', 'udp-dst', 'udp-port', 'udp-domain']) $(id).value = '';
+  renderUDPEvents();
+});
+for (const id of ['udp-src', 'udp-dst', 'udp-port', 'udp-domain']) {
+  $(id).addEventListener('keydown', (ev) => { if (ev.key === 'Enter') renderUDPEvents(); });
+}
+for (const id of ['udp-proto', 'udp-action']) {
+  $(id).addEventListener('change', renderUDPEvents);
+}
 $('flows-reset').addEventListener('click', () => {
   $('flow-src').value = '';
   $('flow-dst').value = '';
