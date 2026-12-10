@@ -285,11 +285,12 @@ func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec
 		var ep *upstream.Endpoint
 		var err error
 		if u.Type == "wireguard" {
-			ep = upstream.NewInterfaceEndpoint(u.Name, u.Interface, u.Weight, opts)
-			ep.PeerEndpoint = peerEndpoint[u.Interface]
-			if _, err := net.InterfaceByName(u.Interface); err != nil {
+			iface := u.WireGuardInterface()
+			ep = upstream.NewInterfaceEndpoint(u.Name, iface, u.Weight, opts)
+			ep.PeerEndpoint = peerEndpoint[iface]
+			if _, err := net.InterfaceByName(iface); err != nil {
 				logger.Warn("wireguard interface not found; connections will fail until it exists",
-					"interface", u.Interface, "error", err)
+					"interface", iface, "error", err)
 			}
 		} else {
 			ep, err = upstream.NewEndpoint(u.Name, u.URL, u.Weight, opts)

@@ -120,7 +120,6 @@ func TestInvalidConfigs(t *testing.T) {
 		"bad probe":              minimal + "health: {probe: ping}",
 		"duplicate upstream":     "upstreams: [{name: a, url: 'socks5://h:1'}, {name: a, url: 'socks5://h:2'}]",
 		"socks upstream no url":  "upstreams: [{name: a}]",
-		"wireguard no interface": "upstreams: [{name: a, type: wireguard}]",
 		"wireguard socks probe":  "upstreams: [{name: a, type: wireguard, interface: wg0, health: {probe: socks5}}]",
 		"negative priority":      "upstreams: [{name: a, url: 'socks5://h:1', priority: -1}]",
 		"readonly without token": minimal + "admin: {readonly_token: ro}",
@@ -381,5 +380,18 @@ func TestMarshalOmitsUnset(t *testing.T) {
 		if strings.Contains(string(out), unwanted) {
 			t.Errorf("marshaled config still contains %q", unwanted)
 		}
+	}
+}
+
+func TestWireGuardUpstreamInterfaceDefaultsToName(t *testing.T) {
+	cfg, err := Load([]byte("upstreams: [{name: wg0, type: wireguard}]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Upstreams[0].WireGuardInterface(); got != "wg0" {
+		t.Fatalf("interface = %q, want wg0", got)
+	}
+	if _, err := Load([]byte("upstreams: [{name: this-name-is-too-long-for-an-interface, type: wireguard}]\n")); err == nil {
+		t.Fatal("expected an error for a too long derived interface name")
 	}
 }

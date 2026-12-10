@@ -143,7 +143,7 @@ visible; mark on the sender or an upstream firewall (a Cisco FTD works).</div>
 <table>
   <tr><th>Type</th><th>Fields</th><th>Transport</th></tr>
   <tr><td><code>socks5</code></td><td><code>url</code>, optional <code>interface</code></td><td>SOCKS5 CONNECT; domain names are passed to the provider when sniffing found one.</td></tr>
-  <tr><td><code>wireguard</code></td><td><code>interface</code></td><td>Sockets bound to a WireGuard interface (<code>SO_BINDTODEVICE</code>), managed here or externally.</td></tr>
+  <tr><td><code>wireguard</code></td><td><code>interface</code> (defaults to <code>name</code>)</td><td>Sockets bound to a WireGuard interface (<code>SO_BINDTODEVICE</code>), managed here or externally.</td></tr>
 </table>
 <p>Common fields: <code>weight</code> (weighted random share), <code>priority</code>
 (failover tier, lower first), <code>group</code> (routing group) and per-upstream

@@ -198,7 +198,7 @@ bin/socksgate -config config.yaml -check
 | Type        | Fields                    | Transport                                      |
 |-------------|---------------------------|------------------------------------------------|
 | `socks5`    | `url` (socks5://[user:pass@]host:port), optional `interface` | SOCKS5 CONNECT, domain passed to the provider; the connection to the provider is bound to `interface` when set |
-| `wireguard` | `interface`               | `SO_BINDTODEVICE` on a WG interface (managed here or externally) |
+| `wireguard` | `interface` (defaults to `name`) | `SO_BINDTODEVICE` on a WG interface (managed here or externally) |
 
 The web UI shows the configured provider FQDN for SOCKS5 upstreams (plus
 `via <interface>` when the connection is bound to a tunnel) and the peer

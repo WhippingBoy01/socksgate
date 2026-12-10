@@ -146,6 +146,15 @@ type UpstreamConfig struct {
 	Health *HealthConfig `yaml:"health,omitempty"`
 }
 
+// WireGuardInterface returns the interface used by a wireguard upstream: the
+// explicit interface, or the upstream name when it is omitted.
+func (u UpstreamConfig) WireGuardInterface() string {
+	if u.Interface != "" {
+		return u.Interface
+	}
+	return u.Name
+}
+
 // WireGuardConfig describes a WireGuard interface that socksgate creates and
 // owns. Interfaces listed here are deleted again on shutdown.
 type WireGuardConfig struct {
@@ -374,8 +383,9 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("upstream %q: url must contain host and port", u.Name)
 			}
 		case "wireguard":
-			if u.Interface == "" {
-				return fmt.Errorf("upstream %q: interface is required for type wireguard", u.Name)
+			iface := u.WireGuardInterface()
+			if len(iface) > 15 || strings.ContainsAny(iface, " /") || iface == "lo" {
+				return fmt.Errorf("upstream %q: invalid wireguard interface %q (max 15 characters; set interface explicitly)", u.Name, iface)
 			}
 			if u.URL != "" {
 				return fmt.Errorf("upstream %q: url is not valid for type wireguard", u.Name)
