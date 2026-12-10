@@ -64,7 +64,9 @@ func run() int {
 	}
 
 	res := resources.Apply()
-	logger := newLogger(cfg.LogLevel)
+	levelVar := new(slog.LevelVar)
+	levelVar.Set(cfg.SlogLevel())
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: levelVar}))
 	slog.SetDefault(logger)
 	logger.Info("resources detected", res.Attrs()...)
 
@@ -145,6 +147,7 @@ func run() int {
 		Resources:     res,
 		Version:       version,
 		Started:       started,
+		LogLevel:      levelVar,
 	})
 	if err != nil {
 		logger.Error("initialise gateway", "error", err)
@@ -240,21 +243,6 @@ func run() int {
 		logger.Warn("shutdown timed out; exiting")
 	}
 	return 0
-}
-
-func newLogger(level string) *slog.Logger {
-	var l slog.Level
-	switch level {
-	case "debug":
-		l = slog.LevelDebug
-	case "warn":
-		l = slog.LevelWarn
-	case "error":
-		l = slog.LevelError
-	default:
-		l = slog.LevelInfo
-	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: l}))
 }
 
 func isLoopbackHost(host string) bool {

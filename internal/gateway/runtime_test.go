@@ -123,7 +123,7 @@ upstreams:
     url: socks5://h:1
 `)
 	got := strings.Join(restartRequiredFields(base, changed), ",")
-	want := "log_level,sniff,relay.idle_timeout,admin,wireguard"
+	want := "sniff,relay.idle_timeout,admin,wireguard"
 	if got != want {
 		t.Fatalf("restart fields = %q, want %q", got, want)
 	}
@@ -203,6 +203,7 @@ func TestRuntimeUpdateConfig(t *testing.T) {
 upstreams:
   - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
 `)
+	levelVar := new(slog.LevelVar)
 	rt, err := New(ctx, Options{
 		ConfigPath:    filepath.Join(t.TempDir(), "config.yaml"),
 		Config:        cfg,
@@ -212,6 +213,7 @@ upstreams:
 		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
 		Version:       "test",
 		Started:       time.Now(),
+		LogLevel:      levelVar,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -232,11 +234,14 @@ upstreams:
 	if rt.Switcher().Pool() != rt.Pool() {
 		t.Fatal("switcher does not point at the new pool")
 	}
-	if len(res.Applied) != 1 || res.Applied[0] != "upstreams" {
+	if len(res.Applied) != 2 || res.Applied[0] != "log_level" || res.Applied[1] != "upstreams" {
 		t.Fatalf("applied = %v", res.Applied)
 	}
-	if len(res.RestartRequired) != 1 || res.RestartRequired[0] != "log_level" {
+	if len(res.RestartRequired) != 0 {
 		t.Fatalf("restart_required = %v", res.RestartRequired)
+	}
+	if levelVar.Level() != slog.LevelDebug {
+		t.Fatalf("log level = %v, want debug", levelVar.Level())
 	}
 
 	before := rt.Pool()

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/url"
 	"strings"
@@ -75,6 +76,20 @@ type Config struct {
 	LegacySelection *BalancingConfig `yaml:"selection,omitempty"`
 	Health          HealthConfig     `yaml:"health"`
 	Relay           RelayConfig      `yaml:"relay"`
+}
+
+// SlogLevel returns the configured log level.
+func (c *Config) SlogLevel() slog.Level {
+	switch c.LogLevel {
+	case "debug":
+		return slog.LevelDebug
+	case "warn":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
 }
 
 // AdminConfig controls the optional HTTP API and web UI.

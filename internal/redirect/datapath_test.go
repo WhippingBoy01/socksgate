@@ -183,7 +183,7 @@ func TestTCDataPath(t *testing.T) {
 	if ret, _, err := ingress.Test(icmp); err != nil || ret != 0 {
 		t.Fatalf("ICMP: ret=%d err=%v, want TC_ACT_OK", ret, err)
 	}
-	rs := &Redirector{flow: flow, stats: coll.Maps[mapStats]}
+	rs := &Redirector{flow: flow, stats: coll.Maps[mapStats], udpBlock: coll.Maps[mapUDPBlock]}
 	st, err := rs.Stats()
 	if err != nil {
 		t.Fatal(err)
@@ -236,6 +236,17 @@ func TestTCDataPath(t *testing.T) {
 	}
 	if st.ICMPBytes != uint64(len(icmp)) {
 		t.Errorf("ICMP bytes = %d, want %d", st.ICMPBytes, len(icmp))
+	}
+
+	// Blocked ports can be replaced while running.
+	if err := rs.UpdateUDPBlock([]uint16{53}); err != nil {
+		t.Fatal(err)
+	}
+	if ret, _, err := ingress.Test(buildUDPPacket(clientIP, 4445, targetIP, 53)); err != nil || ret != 2 {
+		t.Fatalf("UDP/53 after update: ret=%d err=%v, want TC_ACT_SHOT", ret, err)
+	}
+	if ret, _, err := ingress.Test(buildUDPPacket(clientIP, 4446, targetIP, 443)); err != nil || ret != 0 {
+		t.Fatalf("UDP/443 after update: ret=%d err=%v, want TC_ACT_OK", ret, err)
 	}
 
 	egress := coll.Programs[progEgress]

@@ -39,6 +39,7 @@ type Options struct {
 	Resources     resources.Info
 	Version       string
 	Started       time.Time
+	LogLevel      *slog.LevelVar
 }
 
 // Runtime owns the live upstream pool and applies configuration updates.
@@ -56,6 +57,7 @@ type Runtime struct {
 	pool          *upstream.Pool
 	healthCancel  context.CancelFunc
 	sampler       *resources.Sampler
+	logLevel      *slog.LevelVar
 	started       time.Time
 	version       string
 	iface         string
@@ -88,6 +90,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		pool:          pool,
 		healthCancel:  cancel,
 		sampler:       resources.NewSampler(opts.Resources),
+		logLevel:      opts.LogLevel,
 		started:       opts.Started,
 		version:       opts.Version,
 		iface:         opts.Interface,
@@ -247,6 +250,18 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 	}
 
 	applied := []string{}
+	if !sameSlice(r.cfg.BlockUDPPorts, newCfg.BlockUDPPorts) && r.redirector != nil {
+		if err := r.redirector.UpdateUDPBlock(newCfg.BlockUDPPorts); err != nil {
+			return admin.UpdateResult{}, fmt.Errorf("update block_udp_ports: %w", err)
+		}
+		applied = append(applied, "block_udp_ports")
+	}
+	if r.cfg.LogLevel != newCfg.LogLevel {
+		if r.logLevel != nil {
+			r.logLevel.Set(newCfg.SlogLevel())
+		}
+		applied = append(applied, "log_level")
+	}
 	if newPool != nil {
 		healthCtx, cancel := context.WithCancel(r.baseCtx)
 		newPool.StartHealthChecks(healthCtx, r.logger)
@@ -257,7 +272,7 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 		if oldCancel != nil {
 			oldCancel()
 		}
-		applied = relevant
+		applied = append(applied, relevant...)
 	}
 	r.cfg = newCfg
 
@@ -351,9 +366,6 @@ func changedUpstreamSections(old, new *config.Config) []string {
 
 func restartRequiredFields(old, new *config.Config) []string {
 	var out []string
-	if old.LogLevel != new.LogLevel {
-		out = append(out, "log_level")
-	}
 	if old.Sniff != new.Sniff {
 		out = append(out, "sniff")
 	}
@@ -362,9 +374,6 @@ func restartRequiredFields(old, new *config.Config) []string {
 	}
 	if !reflect.DeepEqual(old.Admin, new.Admin) {
 		out = append(out, "admin")
-	}
-	if !sameSlice(old.BlockUDPPorts, new.BlockUDPPorts) {
-		out = append(out, "block_udp_ports")
 	}
 	if old.TunnelICMP != new.TunnelICMP {
 		out = append(out, "tunnel_icmp")

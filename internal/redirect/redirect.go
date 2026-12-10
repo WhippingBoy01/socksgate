@@ -131,11 +131,12 @@ type ICMPPacket struct {
 
 // Redirector owns the loaded eBPF collection and its TCX links.
 type Redirector struct {
-	coll    *ebpf.Collection
-	ingress link.Link
-	egress  link.Link
-	flow    *ebpf.Map
-	stats   *ebpf.Map
+	coll     *ebpf.Collection
+	ingress  link.Link
+	egress   link.Link
+	flow     *ebpf.Map
+	stats    *ebpf.Map
+	udpBlock *ebpf.Map
 
 	udpReader  *ringbuf.Reader
 	udpDone    chan struct{}
@@ -352,6 +353,36 @@ func (r *Redirector) readUDPEvents() {
 		}
 		r.eventsMu.Unlock()
 	}
+}
+
+// UpdateUDPBlock replaces the set of blocked UDP destination ports at runtime.
+func (r *Redirector) UpdateUDPBlock(ports []uint16) error {
+	if r.udpBlock == nil {
+		return errors.New("UDP block map unavailable")
+	}
+
+	key := make([]byte, 2)
+	var value [1]byte
+	var keys [][]byte
+	it := r.udpBlock.Iterate()
+	for it.Next(key, value[:]) {
+		keys = append(keys, append([]byte(nil), key...))
+	}
+	if err := it.Err(); err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err := r.udpBlock.Delete(k); err != nil {
+			return err
+		}
+	}
+	for _, port := range ports {
+		binary.BigEndian.PutUint16(key, port)
+		if err := r.udpBlock.Put(key, []byte{1}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UDPEvents returns the most recent sampled UDP events, newest first.
