@@ -124,7 +124,7 @@ func run() int {
 		MaxFlows:      res.FlowEntries(),
 		BlockUDPPorts: cfg.BlockUDPPorts,
 		BlockAllUDP:   cfg.BlockAllUDP,
-		TunnelICMP:    cfg.TunnelICMP,
+		ICMPMode:      cfg.ICMPModeValue(),
 		LocalIPs:      localIPs,
 	})
 	if err != nil {

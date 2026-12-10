@@ -81,6 +81,7 @@ const (
 	statOtherBytes      = 8
 	statICMPBytes       = 9
 	statICMPTunneled    = 10
+	statICMPDropped     = 11
 )
 
 // Config describes where intercepted traffic should be delivered.
@@ -99,9 +100,10 @@ type Config struct {
 	BlockUDPPorts []uint16
 	// BlockAllUDP drops every forwarded UDP packet.
 	BlockAllUDP bool
-	// TunnelICMP captures ICMP echo requests for the userspace relay, which
-	// sends them through WireGuard tunnels.
-	TunnelICMP bool
+	// ICMPMode is "direct" (default), "drop" or "tunnel". Tunnel captures
+	// echo requests for the userspace relay, which sends them through
+	// WireGuard tunnels.
+	ICMPMode string
 	// LocalIPs are all IPv4 addresses configured on this host. Traffic to
 	// them is never intercepted. InterceptIP is added automatically.
 	LocalIPs []net.IP
@@ -120,6 +122,7 @@ type Stats struct {
 	OtherBytes        uint64
 	ICMPBytes         uint64
 	ICMPTunneled      uint64
+	ICMPDropped       uint64
 }
 
 // ICMPPacket is an ICMP echo request captured by the eBPF program.
@@ -359,13 +362,32 @@ func (r *Redirector) readUDPEvents() {
 	}
 }
 
-// SetTunnelICMP toggles ICMP capture in the eBPF datapath at runtime.
-func (r *Redirector) SetTunnelICMP(enabled bool) error {
-	return r.setConfigFlag(6, enabled)
+// ICMPModeByte maps a mode name to its datapath value.
+func ICMPModeByte(mode string) byte {
+	switch mode {
+	case "tunnel":
+		return 1
+	case "drop":
+		return 2
+	default:
+		return 0
+	}
+}
+
+// SetICMPMode changes the ICMP mode in the eBPF datapath at runtime.
+func (r *Redirector) SetICMPMode(mode string) error {
+	return r.setConfigByte(6, ICMPModeByte(mode))
 }
 
 // setConfigFlag flips one byte of the datapath configuration.
 func (r *Redirector) setConfigFlag(offset int, enabled bool) error {
+	if enabled {
+		return r.setConfigByte(offset, 1)
+	}
+	return r.setConfigByte(offset, 0)
+}
+
+func (r *Redirector) setConfigByte(offset int, v byte) error {
 	if r.cfgMap == nil {
 		return errors.New("config map unavailable")
 	}
@@ -374,11 +396,7 @@ func (r *Redirector) setConfigFlag(offset int, enabled bool) error {
 	if err := r.cfgMap.Lookup(key, value[:]); err != nil {
 		return err
 	}
-	if enabled {
-		value[offset] = 1
-	} else {
-		value[offset] = 0
-	}
+	value[offset] = v
 	return r.cfgMap.Update(key, value[:], ebpf.UpdateExist)
 }
 
@@ -526,9 +544,7 @@ func configureMaps(coll *ebpf.Collection, cfg Config, ip4 net.IP) error {
 	var value [configValueSize]byte
 	copy(value[0:4], ip4)
 	binary.BigEndian.PutUint16(value[4:6], cfg.InterceptPort)
-	if cfg.TunnelICMP {
-		value[6] = 1
-	}
+	value[6] = ICMPModeByte(cfg.ICMPMode)
 	if cfg.BlockAllUDP {
 		value[7] = 1
 	}
@@ -804,6 +820,9 @@ func (r *Redirector) Stats() (Stats, error) {
 		return Stats{}, err
 	}
 	if s.ICMPTunneled, err = read(statICMPTunneled); err != nil {
+		return Stats{}, err
+	}
+	if s.ICMPDropped, err = read(statICMPDropped); err != nil {
 		return Stats{}, err
 	}
 	return s, nil

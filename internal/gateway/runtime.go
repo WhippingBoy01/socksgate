@@ -117,7 +117,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		localIPs:      opts.LocalIPs,
 	}
 
-	if opts.Config.TunnelICMP {
+	if opts.Config.ICMPModeValue() == "tunnel" {
 		if err := rt.startRelay(); err != nil {
 			cancel()
 			return nil, err
@@ -246,6 +246,7 @@ func (r *Runtime) Status() admin.Status {
 				OtherBytes:        counters.OtherBytes,
 				ICMPBytes:         counters.ICMPBytes,
 				ICMPTunneled:      counters.ICMPTunneled,
+				ICMPDropped:       counters.ICMPDropped,
 			}
 		}
 	}
@@ -350,26 +351,25 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 		}
 		applied = append(applied, "wireguard")
 	}
-	if r.cfg.TunnelICMP != newCfg.TunnelICMP {
-		if newCfg.TunnelICMP {
+	if r.cfg.ICMPModeValue() != newCfg.ICMPModeValue() {
+		mode := newCfg.ICMPModeValue()
+		if mode == "tunnel" {
 			if err := r.startRelay(); err != nil {
 				return admin.UpdateResult{}, err
 			}
-			if r.redirector != nil {
-				if err := r.redirector.SetTunnelICMP(true); err != nil {
+		}
+		if r.redirector != nil {
+			if err := r.redirector.SetICMPMode(mode); err != nil {
+				if mode == "tunnel" {
 					r.stopRelay()
-					return admin.UpdateResult{}, fmt.Errorf("update tunnel_icmp: %w", err)
 				}
+				return admin.UpdateResult{}, fmt.Errorf("update icmp_mode: %w", err)
 			}
-		} else {
-			if r.redirector != nil {
-				if err := r.redirector.SetTunnelICMP(false); err != nil {
-					return admin.UpdateResult{}, fmt.Errorf("update tunnel_icmp: %w", err)
-				}
-			}
+		}
+		if mode != "tunnel" {
 			r.stopRelay()
 		}
-		applied = append(applied, "tunnel_icmp")
+		applied = append(applied, "icmp_mode")
 	}
 	if r.cfg.LogLevel != newCfg.LogLevel {
 		if r.logLevel != nil {

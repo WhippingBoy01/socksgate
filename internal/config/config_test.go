@@ -426,3 +426,35 @@ func TestBlockUDPPortsRejectsZero(t *testing.T) {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
 }
+
+func TestICMPMode(t *testing.T) {
+	const wgOnly = `
+upstreams:
+  - {name: wg0, type: wireguard}
+`
+	for _, mode := range []string{"", "direct", "drop"} {
+		cfg, err := Load([]byte(minimal + "icmp_mode: " + mode + "\n"))
+		if err != nil {
+			t.Fatalf("mode %q: %v", mode, err)
+		}
+		want := mode
+		if want == "" {
+			want = "direct"
+		}
+		if got := cfg.ICMPModeValue(); got != want {
+			t.Fatalf("mode %q resolved to %q", mode, got)
+		}
+	}
+	if _, err := Load([]byte(wgOnly + "icmp_mode: tunnel\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load([]byte(minimal + "icmp_mode: tunnel\n")); err == nil {
+		t.Fatal("expected tunnel without a wireguard upstream to fail")
+	}
+	if _, err := Load([]byte(minimal + "icmp_mode: nope\n")); err == nil {
+		t.Fatal("expected an invalid mode to fail")
+	}
+	if _, err := Load([]byte(minimal + "tunnel_icmp: true\n")); err == nil {
+		t.Fatal("expected the legacy field to fail")
+	}
+}

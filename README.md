@@ -562,7 +562,7 @@ The config editor shows secrets redacted as `__SOCKSGATE_SECRET__`; submitting a
 unchanged placeholder restores the running secret. Saving writes the document
 back to the path socksgate was started with (mode 0600). Changes to
 `upstreams`, `balancing`, `health`, `routing` and `relay.dial_timeout` are
-hot-applied by swapping the upstream pool; `block_udp_ports` and `tunnel_icmp`
+hot-applied by swapping the upstream pool; `block_udp_ports` and `icmp_mode`
 update the eBPF datapath, `log_level` updates the logger,
 `sniff`/`relay.idle_timeout` update the listener and admin tokens/GUI update the
 HTTP server live, and `wireguard` reconciles the tunnels in place. Only

@@ -79,7 +79,7 @@ struct udp_event {
 struct redirect_config {
 	__u32 intercept_ip;   // network byte order
 	__u16 intercept_port; // network byte order
-	__u8 tunnel_icmp;
+	__u8 icmp_mode; // 0 = direct, 1 = tunnel, 2 = drop
 	__u8 block_all_udp;
 };
 
@@ -104,6 +104,7 @@ enum stat_idx {
 	STAT_OTHER_BYTES,
 	STAT_ICMP_BYTES,
 	STAT_ICMP_TUNNELED,
+	STAT_ICMP_DROPPED,
 	STAT_MAX,
 };
 
@@ -275,7 +276,8 @@ static __always_inline void emit_packet(struct __sk_buff *skb, struct packet *p,
 
 // Captures ICMP echo requests for tunneling through WireGuard. Returns
 // TC_ACT_SHOT when the packet was handed to userspace.
-static __always_inline int handle_icmp(struct __sk_buff *skb, struct packet *p)
+static __always_inline int handle_icmp(struct __sk_buff *skb, struct packet *p,
+				      struct redirect_config *cfg)
 {
 	__u8 *icmp;
 	struct icmp_event ev = {};
@@ -283,6 +285,8 @@ static __always_inline int handle_icmp(struct __sk_buff *skb, struct packet *p)
 	__u32 daddr = p->ip->daddr;
 	__u32 avail;
 
+	if (cfg->icmp_mode == 0)
+		return TC_ACT_OK;
 	if (bpf_map_lookup_elem(&local_ip_map, &daddr))
 		return TC_ACT_OK;
 
@@ -291,6 +295,10 @@ static __always_inline int handle_icmp(struct __sk_buff *skb, struct packet *p)
 	icmp = (void *)(long)skb->data + p->l4_off;
 	if ((void *)(icmp + 8) > data_end)
 		return TC_ACT_OK;
+	if (cfg->icmp_mode == 2) {
+		stat_inc(STAT_ICMP_DROPPED);
+		return TC_ACT_SHOT;
+	}
 	if (icmp[0] != 8) // ICMP echo request
 		return TC_ACT_OK;
 
@@ -392,7 +400,7 @@ int tc_ingress(struct __sk_buff *skb)
 	if (p.ip->protocol == IPPROTO_UDP)
 		return handle_udp(skb, &p, cfg);
 	if (p.ip->protocol == IPPROTO_ICMP) {
-		if (cfg->tunnel_icmp && handle_icmp(skb, &p) == TC_ACT_SHOT)
+		if (handle_icmp(skb, &p, cfg) == TC_ACT_SHOT)
 			return TC_ACT_SHOT;
 		stat_add(STAT_ICMP_BYTES, skb->len);
 		return TC_ACT_OK;

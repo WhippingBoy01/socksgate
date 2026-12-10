@@ -259,11 +259,23 @@ func TestTCDataPath(t *testing.T) {
 	if ret, _, err := ingress.Test(buildICMPPacket(clientIP, targetIP)); err != nil || ret != 0 {
 		t.Fatalf("ICMP before toggle: ret=%d err=%v, want TC_ACT_OK", ret, err)
 	}
-	if err := rs.SetTunnelICMP(true); err != nil {
+	if err := rs.SetICMPMode("tunnel"); err != nil {
 		t.Fatal(err)
 	}
 	if ret, _, err := ingress.Test(buildICMPPacket(clientIP, targetIP)); err != nil || ret != 2 {
 		t.Fatalf("ICMP after toggle: ret=%d err=%v, want TC_ACT_SHOT", ret, err)
+	}
+	if err := rs.SetICMPMode("drop"); err != nil {
+		t.Fatal(err)
+	}
+	if ret, _, err := ingress.Test(buildICMPPacket(clientIP, targetIP)); err != nil || ret != 2 {
+		t.Fatalf("ICMP in drop mode: ret=%d err=%v, want TC_ACT_SHOT", ret, err)
+	}
+	if err := rs.SetICMPMode("direct"); err != nil {
+		t.Fatal(err)
+	}
+	if ret, _, err := ingress.Test(buildICMPPacket(clientIP, targetIP)); err != nil || ret != 0 {
+		t.Fatalf("ICMP in direct mode: ret=%d err=%v, want TC_ACT_OK", ret, err)
 	}
 
 	egress := coll.Programs[progEgress]
@@ -514,7 +526,7 @@ func TestICMPTunnelCapture(t *testing.T) {
 		Interface:     "lo",
 		InterceptIP:   interceptIP,
 		InterceptPort: 15001,
-		TunnelICMP:    true,
+		ICMPMode:      "tunnel",
 		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
 	}, interceptIP); err != nil {
 		t.Fatal(err)

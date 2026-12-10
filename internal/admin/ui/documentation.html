@@ -107,7 +107,7 @@ route their traffic through the box; socksgate needs <code>CAP_BPF</code> +
   <tr><td><code>admin</code></td><td>Optional HTTP API/UI: <code>listen</code>, <code>token</code>, <code>readonly_token</code>, <code>gui</code>.</td></tr>
   <tr><td><code>block_udp_ports</code></td><td>Drop forwarded UDP to these ports (e.g. <code>443</code> to force QUIC onto TCP).</td></tr>
   <tr><td><code>block_all_udp</code></td><td>Drop every forwarded UDP packet (default false).</td></tr>
-  <tr><td><code>tunnel_icmp</code></td><td>Send ICMP echo requests through WireGuard upstreams (default false).</td></tr>
+  <tr><td><code>icmp_mode</code></td><td><code>direct</code> (default), <code>drop</code> or <code>tunnel</code> (send echo requests through WireGuard upstreams).</td></tr>
   <tr><td><code>routing</code></td><td>Rules selecting upstream groups (see below).</td></tr>
   <tr><td><code>sniff</code></td><td>Recover SNI/Host: <code>enabled</code>, <code>timeout</code>, <code>max_bytes</code>.</td></tr>
   <tr><td><code>wireguard</code></td><td>Tunnels owned and managed by socksgate.</td></tr>
@@ -178,11 +178,12 @@ tier.</p>
   max_attempts: 3
   allow_unhealthy: false</code></pre>
 
-<p><code>tunnel_icmp</code> captures ICMP echo requests in eBPF and relays them
-through a healthy WireGuard tunnel: the relay remaps the ICMP id, sends the
-request from the tunnel address and returns the reply to the client with the
-target as source. Only echo request/reply is handled, and SOCKS5 cannot carry
-ICMP.</p>
+<p><code>icmp_mode</code> controls forwarded ICMP: <code>direct</code> passes it
+through, <code>drop</code> drops it at eBPF, and <code>tunnel</code> captures echo
+requests and relays them through a healthy WireGuard tunnel (the relay remaps
+the ICMP id, sends the request from the tunnel address and returns the reply to
+the client with the target as source). Only echo request/reply is tunneled, and
+SOCKS5 cannot carry ICMP.</p>
 
 <h2 id="wireguard">WireGuard</h2>
 <p>socksgate can create and own the interfaces itself. Listed interfaces are deleted

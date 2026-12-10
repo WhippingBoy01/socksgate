@@ -61,9 +61,11 @@ type Config struct {
 	BlockUDPPorts []uint16 `yaml:"block_udp_ports,omitempty"`
 	// BlockAllUDP drops every forwarded UDP packet.
 	BlockAllUDP bool `yaml:"block_all_udp,omitempty"`
-	// TunnelICMP sends ICMP echo requests through WireGuard upstreams
-	// instead of letting the kernel handle them.
-	TunnelICMP bool `yaml:"tunnel_icmp,omitempty"`
+	// ICMPMode is "direct" (default), "drop" or "tunnel". Tunnel sends echo
+	// requests through WireGuard upstreams.
+	ICMPMode string `yaml:"icmp_mode,omitempty"`
+	// LegacyTunnelICMP only exists to explain the rename.
+	LegacyTunnelICMP *bool `yaml:"tunnel_icmp,omitempty"`
 	// Routing selects upstream groups by source, destination, domain or port.
 	Routing []RouteConfig `yaml:"routing,omitempty"`
 	// WireGuard tunnels managed by socksgate (created and deleted by it).
@@ -78,6 +80,14 @@ type Config struct {
 	LegacySelection *BalancingConfig `yaml:"selection,omitempty"`
 	Health          HealthConfig     `yaml:"health"`
 	Relay           RelayConfig      `yaml:"relay"`
+}
+
+// ICMPModeValue returns the effective ICMP mode (empty means direct).
+func (c *Config) ICMPModeValue() string {
+	if c.ICMPMode == "" {
+		return "direct"
+	}
+	return c.ICMPMode
 }
 
 // SlogLevel returns the configured log level.
@@ -445,15 +455,23 @@ func (c *Config) Validate() error {
 		return err
 	}
 
-	if c.TunnelICMP {
+	if c.LegacyTunnelICMP != nil {
+		return fmt.Errorf("tunnel_icmp was replaced by icmp_mode: direct|drop|tunnel")
+	}
+	switch c.ICMPMode {
+	case "", "direct", "drop", "tunnel":
+	default:
+		return fmt.Errorf("icmp_mode %q is not one of direct/drop/tunnel", c.ICMPMode)
+	}
+	if c.ICMPModeValue() == "tunnel" {
 		hasTunnel := len(c.WireGuard) > 0
 		for _, u := range c.Upstreams {
-			if u.Interface != "" {
+			if u.Type == "wireguard" || u.Interface != "" {
 				hasTunnel = true
 			}
 		}
 		if !hasTunnel {
-			return fmt.Errorf("tunnel_icmp requires a wireguard upstream or a managed wireguard tunnel")
+			return fmt.Errorf("icmp_mode: tunnel requires a wireguard upstream or a managed wireguard tunnel")
 		}
 	}
 

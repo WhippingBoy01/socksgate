@@ -342,6 +342,7 @@ components:
         other_bytes: {type: integer}
         icmp_bytes: {type: integer}
         icmp_tunneled: {type: integer}
+        icmp_dropped: {type: integer}
     Flow:
       type: object
       properties:
