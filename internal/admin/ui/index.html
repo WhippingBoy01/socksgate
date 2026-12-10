@@ -202,7 +202,8 @@
   .path-list { display: grid; gap: 10px; }
   .path-fanout { position: relative; }
   .path-shared {
-    position: relative; display: flex; align-items: center; gap: 22px; width: 50%;
+    position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    display: flex; align-items: center; gap: 30px; width: 50%;
   }
   .path-shared .path-node {
     position: relative; z-index: 1; flex: 1 1 0; min-width: 0; background: var(--panel);
@@ -1427,7 +1428,8 @@ function launchJourneys(p, healthy, count, duration, healthOnly) {
     el.style.setProperty('--branch-y', branchY + 'px');
     el.style.setProperty('--end-x', endX + 'px');
     el.style.setProperty('--duration', duration.toFixed(2) + 's');
-    el.style.setProperty('--delay', ((i * duration) / Math.max(count, 1)).toFixed(2) + 's');
+    const step = Math.max(0.25, duration * 0.45);
+    el.style.setProperty('--delay', (i * step).toFixed(2) + 's');
     void el.offsetWidth;
     el.classList.add('go');
   });
