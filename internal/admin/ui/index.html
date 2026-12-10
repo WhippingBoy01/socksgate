@@ -253,8 +253,8 @@
   .path-cards-wrap { position: relative; margin-left: 50%; padding-left: 16px; }
   .path-branch { position: relative; }
   .path-branch::before {
-    content: ""; position: absolute; left: -16px; top: var(--stub-y, 28px);
-    width: 16px; height: 1px; background: var(--border-strong);
+    content: ""; position: absolute; left: var(--stub-x, -16px); top: var(--stub-y, 28px);
+    width: calc(-1 * var(--stub-x, -16px)); height: 1px; background: var(--border-strong);
   }
   /* direct branches from eBPF, not from the intercept trunk */
   .bypass-card::before { display: none; }
@@ -1468,6 +1468,7 @@ function updateTrunk() {
   if (!fan || !cards || !cards.children.length) return;
   const fr = fan.getBoundingClientRect();
 
+  const trunkX = fr.width / 2;
   let top = Infinity;
   let bottom = -Infinity;
   for (const card of cards.children) {
@@ -1476,9 +1477,10 @@ function updateTrunk() {
     const cr = card.getBoundingClientRect();
     const tr = track.getBoundingClientRect();
     const lane = tr.top + tr.height / 2 - fr.top;
-    // Align each branch stub with its packet lane, so the trunk ends in a
-    // proper bend at both the top and the bottom.
-    card.style.setProperty('--stub-y', (lane - (cr.top - fr.top)) + 'px');
+    // Coordinates are relative to the card's padding box (clientLeft/Top
+    // excludes its border), so the stub meets the trunk exactly.
+    card.style.setProperty('--stub-x', (trunkX - (cr.left - fr.left) - card.clientLeft) + 'px');
+    card.style.setProperty('--stub-y', (lane - (cr.top - fr.top) - card.clientTop) + 'px');
     top = Math.min(top, lane);
     bottom = Math.max(bottom, lane);
   }
