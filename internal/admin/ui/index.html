@@ -1437,9 +1437,9 @@ function updateBypass(e) {
   if (prevDrop !== null && drop > prevDrop) { ensureBoomPackets(); launchBoom(state.boomPackets); }
 
   const icmpTunneled = e ? e.icmp_tunneled || 0 : 0;
-  const prevICMP = state.lastICMPTunneled;
+  const prevTunneled = state.lastICMPTunneled;
   state.lastICMPTunneled = icmpTunneled;
-  if (prevICMP !== null && icmpTunneled > prevICMP) {
+  if (prevTunneled !== null && icmpTunneled > prevTunneled) {
     ensureWhiteBoomPackets();
     launchBoom(state.whiteBoomPackets, 'white');
   }
