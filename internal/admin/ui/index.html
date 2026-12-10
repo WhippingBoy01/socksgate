@@ -243,6 +243,14 @@
     border-top: 3px solid transparent; border-bottom: 3px solid transparent;
   }
   .path-hop { font: 9px var(--font-mono); min-height: 11px; white-space: nowrap; }
+  .section-tools { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+  .packet-legend { display: inline-flex; align-items: center; gap: 10px; font-size: 11px; color: var(--muted); }
+  .packet-legend .item { display: inline-flex; align-items: center; gap: 4px; }
+  .pkt { position: relative; display: inline-block; width: 12px; height: 8px; border-radius: 2px; }
+  .pkt::before { content: ""; position: absolute; inset: 2px 3px; border-top: 1px solid rgba(0, 0, 0, .35); border-bottom: 1px solid rgba(0, 0, 0, .35); }
+  .pkt.ok { background: var(--ok); }
+  .pkt.bad { background: var(--bad); }
+  .pkt.warn { background: var(--warn); }
   .path-error { margin-top: 8px; font: 12px var(--font-mono); color: var(--muted); }
   .bypass-card { margin-bottom: 12px; }
   .bypass-bar { display: flex; height: 8px; margin-top: 14px; border-radius: 999px; overflow: hidden; background: var(--panel-2); }
@@ -489,7 +497,14 @@
     <div class="section">
       <div class="section-head">
         <h2>Upstreams</h2>
-        <span class="hint" id="upstreams-hint"></span>
+        <div class="section-tools">
+          <span class="packet-legend" aria-hidden="true">
+            <span class="item"><i class="pkt ok"></i>data</span>
+            <span class="item"><i class="pkt bad"></i>down</span>
+            <span class="item"><i class="pkt warn"></i>health</span>
+          </span>
+          <span class="hint" id="upstreams-hint"></span>
+        </div>
       </div>
       <div class="card path-card bypass-card">
         <div class="path-head">
