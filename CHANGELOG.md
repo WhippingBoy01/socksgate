@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Changed
+- `allowed_ips` on WireGuard peers is optional and defaults to a full tunnel
+  (`0.0.0.0/0`, `::/0`).
 - Grouped upstreams are no longer part of the default pool: ungrouped
   upstreams serve unmatched traffic, so only the special upstreams need a
   `group`.

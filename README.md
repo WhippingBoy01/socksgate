@@ -222,7 +222,7 @@ wireguard:
     peers:
       - public_key: "<base64 public key>"
         endpoint: "relay.example.net:51820"
-        allowed_ips: ["0.0.0.0/0", "::/0"]
+        # allowed_ips defaults to a full tunnel
     # Optional overrides:
     # interface: wg-dk          # max 15 characters, defaults to name
     # mtu: 1420                 # default

@@ -191,10 +191,11 @@ func (w WireGuardConfig) MarshalYAML() (any, error) {
 
 // WireGuardPeer is one WireGuard peer.
 type WireGuardPeer struct {
-	PublicKey    string   `yaml:"public_key"`
-	PresharedKey string   `yaml:"preshared_key,omitempty"`
-	Endpoint     string   `yaml:"endpoint"`
-	AllowedIPs   []string `yaml:"allowed_ips"`
+	PublicKey    string `yaml:"public_key"`
+	PresharedKey string `yaml:"preshared_key,omitempty"`
+	Endpoint     string `yaml:"endpoint"`
+	// AllowedIPs defaults to a full tunnel (0.0.0.0/0, ::/0).
+	AllowedIPs []string `yaml:"allowed_ips,omitempty"`
 	// PersistentKeepalive defaults to DefaultPersistentKeepalive; set 0 to
 	// disable it.
 	PersistentKeepalive *int `yaml:"persistent_keepalive,omitempty"`
@@ -546,9 +547,6 @@ func (c *Config) validateWireGuard() error {
 			}
 			if _, _, err := net.SplitHostPort(peer.Endpoint); err != nil {
 				return fmt.Errorf("%s: peers[%d].endpoint %q must be host:port", owner, j, peer.Endpoint)
-			}
-			if len(peer.AllowedIPs) == 0 {
-				return fmt.Errorf("%s: peers[%d].allowed_ips must not be empty", owner, j)
 			}
 			for _, cidr := range peer.AllowedIPs {
 				if _, _, err := net.ParseCIDR(cidr); err != nil {

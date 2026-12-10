@@ -166,12 +166,13 @@ on shutdown – do not also manage them with wg-quick.</p>
     peers:
       - public_key: "&lt;base64 public key&gt;"
         endpoint: "relay.example.net:51820"
-        allowed_ips: ["0.0.0.0/0", "::/0"]
+        # allowed_ips defaults to a full tunnel
     # interface: wg-dk                    # defaults to name (max 15 chars)
     # mtu: 1420                           # default
     # route: {table: 51820, rule_priority: 1000}  # auto-allocated by default
     # route: {enabled: false}             # disable the policy route</code></pre>
-<p><code>persistent_keepalive</code> defaults to 25 seconds (0 disables). The policy route
+<p><code>allowed_ips</code> defaults to a full tunnel (<code>0.0.0.0/0</code>,
+<code>::/0</code>) and <code>persistent_keepalive</code> to 25 seconds (0 disables). The policy route
 is enabled by default: socksgate installs a default route in its own table plus an
 <code>oif</code> rule, so only sockets bound to the interface use the tunnel.</p>
 

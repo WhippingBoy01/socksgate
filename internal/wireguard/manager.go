@@ -173,7 +173,11 @@ func (m *Manager) configure(cfg config.WireGuardConfig) error {
 			}
 			peerCfg.Endpoint = ep
 		}
-		for _, cidr := range peer.AllowedIPs {
+		allowed := peer.AllowedIPs
+		if len(allowed) == 0 {
+			allowed = []string{"0.0.0.0/0", "::/0"}
+		}
+		for _, cidr := range allowed {
 			_, network, err := net.ParseCIDR(cidr)
 			if err != nil {
 				return fmt.Errorf("peers[%d].allowed_ips %q: %w", i, cidr, err)

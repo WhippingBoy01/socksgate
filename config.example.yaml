@@ -123,6 +123,6 @@ relay:
 #     peers:
 #       - public_key: "<base64 public key>"
 #         endpoint: "relay.example.net:51820"
-#         allowed_ips: ["0.0.0.0/0", "::/0"]
+#         # allowed_ips defaults to a full tunnel
 #     # mtu: 1420                 # default
 #     # route: {table: 51820, rule_priority: 1000}  # auto by default
