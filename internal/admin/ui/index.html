@@ -407,7 +407,7 @@
   .legend .swatch { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
   .legend .val { color: var(--text-2); font-family: var(--font-mono); }
   .icon-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--muted); }
-  #tab-flows .section-head .icon-legend { margin: 0; }
+  #tab-flows .toolbar .icon-legend { margin: 0 0 0 auto; }
   #tab-flows #flow-meta { margin-left: auto; }
   .icon-legend .item { display: inline-flex; align-items: center; gap: 4px; }
   .upstream-label { display: inline-flex; align-items: center; gap: 6px; }
@@ -700,7 +700,6 @@
       <div class="flow-panel">
         <div class="section-head">
           <h2>Upstream</h2>
-          <div id="icon-legend" class="icon-legend"></div>
           <span id="flow-meta" class="hint" aria-live="polite"></span>
         </div>
     <div class="toolbar">
@@ -712,6 +711,7 @@
       <label class="field">Limit<input id="flow-limit" type="number" min="1" max="4096" value="256" style="width:88px"></label>
       <button id="flows-refresh" type="button">Apply</button>
       <button id="flows-reset" type="button" class="ghost">Reset</button>
+      <div id="icon-legend" class="icon-legend"></div>
     </div>
         <div class="table-wrap">
       <table>
