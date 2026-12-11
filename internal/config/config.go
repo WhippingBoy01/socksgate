@@ -58,7 +58,7 @@ type Config struct {
 	Admin    AdminConfig `yaml:"admin"`
 	// UDPMode controls forwarded UDP: "drop", "direct" or a list of ports to
 	// drop.
-	UDPMode UDPMode `yaml:"udp_mode"`
+	UDPMode UDPMode `yaml:"udp_mode,omitempty"`
 	// LegacyUDPPorts/LegacyUDPAll only exist to explain the rename.
 	LegacyUDPPorts []uint16 `yaml:"block_udp_ports,omitempty"`
 	LegacyUDPAll   bool     `yaml:"block_all_udp,omitempty"`
@@ -114,6 +114,10 @@ func (m *UDPMode) UnmarshalYAML(node *yaml.Node) error {
 	}
 	return nil
 }
+
+// IsZero reports whether the mode is the default (drop all), so it is omitted
+// from the YAML document.
+func (m UDPMode) IsZero() bool { return m.All && len(m.Ports) == 0 }
 
 // MarshalYAML writes the compact form.
 func (m UDPMode) MarshalYAML() (any, error) {

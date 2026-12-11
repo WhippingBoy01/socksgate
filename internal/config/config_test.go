@@ -376,7 +376,7 @@ func TestMarshalOmitsUnset(t *testing.T) {
 		"health: null", "enabled: null", `url: ""`, `interface: ""`,
 		`type: ""`, `group: ""`, `routing_fallback_group: ""`,
 		`token: ""`, `readonly_token: ""`, "mtu: 0", "listen_port: 0",
-		"weight:", "priority:",
+		"weight:", "priority:", "udp_mode:",
 	} {
 		if strings.Contains(string(out), unwanted) {
 			t.Errorf("marshaled config still contains %q", unwanted)
@@ -421,6 +421,32 @@ upstreams:
 	}
 	if _, err := Load(out); err != nil {
 		t.Fatalf("marshaled config does not reload: %v", err)
+	}
+}
+
+func TestMarshalUDPMode(t *testing.T) {
+	cfg, err := Load([]byte(minimal + "udp_mode: direct\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "udp_mode: direct") {
+		t.Fatalf("non-default udp_mode was dropped:\n%s", out)
+	}
+
+	cfg, err = Load([]byte(minimal + "udp_mode: [443]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err = yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "- 443") {
+		t.Fatalf("udp_mode port list was dropped:\n%s", out)
 	}
 }
 
