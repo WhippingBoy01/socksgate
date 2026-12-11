@@ -225,11 +225,11 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 	if recorder, ok := s.cfg.Dialer.(DestinationRecorder); ok {
 		recorder.RecordDestination(upstreamName, host)
 	}
+	group := ""
+	if grouper, ok := s.cfg.Dialer.(UpstreamGrouper); ok {
+		group = grouper.UpstreamGroup(upstreamName)
+	}
 	if annotator, ok := s.cfg.Resolver.(FlowAnnotator); ok {
-		group := ""
-		if grouper, ok := s.cfg.Dialer.(UpstreamGrouper); ok {
-			group = grouper.UpstreamGroup(upstreamName)
-		}
 		if err := annotator.AnnotateFlow(client.RemoteAddr(), upstreamName, sniffedHost, group); err != nil {
 			s.cfg.Logger.Debug("record flow metadata failed", "error", err)
 		}
@@ -251,6 +251,7 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 	s.cfg.Logger.Debug("connection closed",
 		"client", client.RemoteAddr(),
 		"target", target,
+		"group", group,
 		"upstream", upstreamName,
 		"bytes_up", up,
 		"bytes_down", down,

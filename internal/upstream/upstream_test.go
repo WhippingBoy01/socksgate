@@ -586,3 +586,22 @@ func TestRecordDestination(t *testing.T) {
 		t.Fatalf("top destinations = %d, want 5", got)
 	}
 }
+
+func TestDrScenario(t *testing.T) {
+	sth := &Endpoint{Name: "mullvad-sth-01", Group: "dr", Weight: 1, healthy: true}
+	no := &Endpoint{Name: "mullvad-no-01", Weight: 1, healthy: true}
+	p := NewPool([]*Endpoint{sth, no}, Options{
+		Strategy:    "round_robin",
+		MaxAttempts: 2,
+		Routes:      []Route{{Domains: []string{"dr.dk"}, Group: "dr"}},
+	})
+	for _, host := range []string{"www.dr.dk", "api.dr.dk", "asset.dr.dk", "login.dr.dk", "evs.cdp.dr.dk", "dr.dk"} {
+		group, _ := p.route(host, nil, net.ParseIP("93.184.216.34"), 443, 0)
+		if group != "dr" {
+			t.Fatalf("%s routed to %q", host, group)
+		}
+		if ep := p.pick(nil, "", group, false); ep != sth {
+			t.Fatalf("%s picked %v", host, ep)
+		}
+	}
+}
