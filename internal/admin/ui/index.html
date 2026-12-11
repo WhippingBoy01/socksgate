@@ -495,8 +495,11 @@
     .endpoint .desc { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { transition: none !important; animation: none !important; }
+    html:not(.force-motion) *, html:not(.force-motion) *::before, html:not(.force-motion) *::after {
+      transition: none !important; animation: none !important;
+    }
   }
+  #motion-toggle.on { color: var(--accent); border-color: var(--accent); }
 </style>
 </head>
 <body>
@@ -659,7 +662,8 @@
           <div class="section-head">
             <h2>Upstreams</h2>
             <div class="section-tools">
-              <span class="packet-legend" aria-hidden="true">
+              <button id="motion-toggle" class="ghost" type="button" title="Allow animations when the system prefers reduced motion">motion</button>
+          <span class="packet-legend" aria-hidden="true">
                 <span class="item"><i class="pkt ok"></i>data</span>
                 <span class="item"><i class="pkt bad"></i>dropped</span>
                 <span class="item"><i class="pkt warn"></i>health</span>
@@ -2082,6 +2086,20 @@ function initTypeIcons() {
     slot.replaceWith(typeIcon(slot.dataset.typeIcon));
   });
 }
+
+function applyMotion() {
+  let forced = false;
+  try { forced = localStorage.getItem('socksgate.motion') === 'on'; } catch (e) {}
+  document.documentElement.classList.toggle('force-motion', forced);
+  $('motion-toggle').classList.toggle('on', forced);
+}
+
+$('motion-toggle').addEventListener('click', () => {
+  const on = document.documentElement.classList.contains('force-motion');
+  try { localStorage.setItem('socksgate.motion', on ? 'off' : 'on'); } catch (e) {}
+  applyMotion();
+});
+applyMotion();
 
 renderIconLegend();
 initTypeIcons();
