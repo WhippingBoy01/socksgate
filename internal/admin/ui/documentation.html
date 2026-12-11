@@ -139,6 +139,8 @@ routing_fallback_group: default</code></pre>
   <tr><td><code>domains</code></td><td>Sniffed host name, label suffix (needs <code>sniff.enabled</code>).</td></tr>
   <tr><td><code>ports</code></td><td>Destination TCP port.</td></tr>
   <tr><td><code>dscp</code></td><td>IPv4 DSCP value (0-63), e.g. set by a firewall.</td></tr>
+  <tr><td><code>group</code></td><td>Upstream group to use (required).</td></tr>
+  <tr><td><code>override</code></td><td>Ignore priority tiers within that group.</td></tr>
 </table>
 <div class="note">DSCP is read from the SYN at TC ingress. If the marking firewall runs on the
 same host as socksgate, netfilter runs <em>after</em> TC ingress and the mark is not
@@ -206,6 +208,8 @@ on shutdown – do not also manage them with wg-quick.</p>
         # allowed_ips defaults to a full tunnel
     # interface: wg-dk                    # defaults to name (max 15 chars)
     # mtu: 1420                           # default
+    # listen_port: 0                      # kernel chosen
+    # peers[].preshared_key: "<base64>"    # optional
     # route: {table: 51820, rule_priority: 1000}  # auto-allocated by default
     # route: {enabled: false}             # disable the policy route</code></pre>
 <p><code>allowed_ips</code> defaults to a full tunnel (<code>0.0.0.0/0</code>,

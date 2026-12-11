@@ -447,7 +447,7 @@
   .editor-gutter {
     position: absolute; left: 0; top: 0; bottom: 0; width: 46px; margin: 0;
     padding: 12px 8px 12px 0; text-align: right; color: var(--muted);
-    font: 13px/1.55 var(--font-mono); overflow: hidden;
+    font: 13px/1.55 var(--font-mono); overflow: hidden; white-space: pre;
     border-right: 1px solid var(--border); background: var(--panel);
     user-select: none; pointer-events: none;
   }
@@ -776,7 +776,7 @@
       admin listener/TLS needs a restart.
     </p>
     <div class="editor">
-      <pre id="config-gutter" class="editor-gutter" aria-hidden="true"></pre>
+      <div id="config-gutter" class="editor-gutter" aria-hidden="true"></div>
       <pre id="config-highlight" aria-hidden="true"><code></code></pre>
       <textarea id="config-yaml" spellcheck="false" aria-label="Configuration YAML" placeholder="Loading configuration..."></textarea>
     </div>

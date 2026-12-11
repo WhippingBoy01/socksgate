@@ -193,6 +193,14 @@ Validate without starting anything:
 bin/socksgate -config config.yaml -check
 ```
 
+### Host-name sniffing
+
+`sniff.enabled` (default `false`) reads the first bytes of an intercepted
+connection to recover the TLS SNI or HTTP Host, which is then used for domain
+routing and passed to SOCKS5 providers. `sniff.timeout` (100ms) and
+`sniff.max_bytes` (4096) bound the read; the bytes are replayed to the
+upstream. WireGuard upstreams keep dialing the original destination IP.
+
 ### Upstream fields
 
 | Field | Default | Meaning |
@@ -254,6 +262,8 @@ wireguard:
   values override the allocation; `route: {enabled: false}` disables it.
 - `mtu` defaults to 1420 and `persistent_keepalive` to 25 seconds (set `0` to
   disable it).
+- `listen_port` sets the local UDP port (0 = kernel chosen) and
+  `preshared_key` is an optional per-peer secret.
 - IPv6 addresses are skipped (with a warning) if the kernel was booted with
   IPv6 disabled; the proxy itself is IPv4-only.
 - If every tunnel is managed here, `wireguard-tools` is not needed – only
@@ -297,6 +307,8 @@ fields are ANDed; multiple values in one field are ORed:
 - `domains` – sniffed host name, label-suffix match (needs `sniff.enabled`)
 - `ports` – destination TCP port
 - `dscp` – IPv4 DSCP value (0-63), for example set by a firewall
+- `group` – upstream group to use (required)
+- `override` – ignore priority tiers within that group
 
 DSCP is read from the SYN packet at TC ingress. If the marking firewall runs
 on the same host as socksgate, netfilter runs *after* TC ingress and the
@@ -434,7 +446,9 @@ the candidates of the selected group and lowest priority tier.
   `tcp` and `connect` both dial the probe target through the tunnel. An
   upstream's own `health:` block overrides individual fields of the global
   defaults. A SOCKS5 upstream with
-  `interface` set probes through that interface as well.
+  `interface` set probes through that interface as well. Checks run every
+  `interval` (default 15s) with a `timeout` (5s); `enabled: false` disables
+  them.
 
 ### Relay
 
