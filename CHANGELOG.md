@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.10.1] - 2026-12-11
+
+### Added
+- `routing[].override` ignores priority tiers within the selected group.
+- A motion toggle for browsers whose system asks for reduced motion.
+
+### Changed
+- An upstream without `url` or `type` is inferred as `wireguard` (previously
+  `socks5`).
+- The flows table renders at most 500 rows; the rest stay available through
+  the API.
+
+### Fixed
+- Addresses of WireGuard interfaces created at runtime were not added to the
+  local-IP map, so their return traffic could be intercepted.
+
 ## [0.10.0] - 2026-12-11
 
 ### Added

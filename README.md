@@ -261,8 +261,9 @@ wireguard:
 - Private and preshared keys are redacted in API responses
   (`__SOCKSGATE_SECRET__`); submitting the placeholder restores the running
   value.
-- Changes to the `wireguard` section require a restart, also when made
-  through the API.
+- Changes to the `wireguard` section are reconciled in place, also when made
+  through the API: existing tunnels are updated, new ones are created and
+  removed ones are deleted.
 - Upstreams reference the tunnel by interface name:
 
 ```yaml
