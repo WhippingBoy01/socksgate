@@ -439,10 +439,17 @@
     border-radius: var(--radius-sm); overflow: hidden;
   }
   .editor pre, .editor textarea {
-    position: absolute; inset: 0; margin: 0; padding: 12px 14px;
+    position: absolute; inset: 0 0 0 46px; margin: 0; padding: 12px 14px;
     font: 13px/1.55 var(--font-mono); tab-size: 2;
-    white-space: pre-wrap; overflow-wrap: break-word;
+    white-space: pre;
     border: 0; background: transparent; overflow: auto;
+  }
+  .editor-gutter {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 46px; margin: 0;
+    padding: 12px 8px 12px 0; text-align: right; color: var(--muted);
+    font: 13px/1.55 var(--font-mono); overflow: hidden;
+    border-right: 1px solid var(--border); background: var(--panel);
+    user-select: none; pointer-events: none;
   }
   .editor pre { pointer-events: none; color: var(--text); }
   .editor textarea {
@@ -769,6 +776,7 @@
       admin listener/TLS needs a restart.
     </p>
     <div class="editor">
+      <pre id="config-gutter" class="editor-gutter" aria-hidden="true"></pre>
       <pre id="config-highlight" aria-hidden="true"><code></code></pre>
       <textarea id="config-yaml" spellcheck="false" aria-label="Configuration YAML" placeholder="Loading configuration..."></textarea>
     </div>
@@ -1241,8 +1249,10 @@ function highlightYAML(src) {
 function syncEditorScroll() {
   const ta = $('config-yaml');
   const pre = $('config-highlight');
+  const gutter = $('config-gutter');
   pre.scrollTop = ta.scrollTop;
   pre.scrollLeft = ta.scrollLeft;
+  gutter.scrollTop = ta.scrollTop;
 }
 
 function markConfigError(message) {
@@ -1261,7 +1271,10 @@ function markConfigError(message) {
 }
 
 function updateHighlight() {
-  $('config-highlight').firstElementChild.innerHTML = highlightYAML($('config-yaml').value);
+  const value = $('config-yaml').value;
+  $('config-highlight').firstElementChild.innerHTML = highlightYAML(value);
+  const count = value.split('\n').length;
+  $('config-gutter').textContent = Array.from({ length: count }, (_, i) => i + 1).join('\n') + '\n';
   syncEditorScroll();
 }
 
