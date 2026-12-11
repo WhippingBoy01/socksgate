@@ -484,6 +484,7 @@ upstreams:
 routing:
   - {domains: [dr.dk], group: wg}
   - {dscp: [46], group: wg}
+  - {src: ["192.0.2.0/24"], dst: ["93.184.216.0/24"], ports: [8443], group: wg, override: true}
 routing_fallback_group: wg
 `)
 	pool, err := buildPool(context.Background(), cfg,
@@ -493,13 +494,28 @@ routing_fallback_group: wg
 		t.Fatal(err)
 	}
 	groups := pool.RouteGroups()
-	if len(groups) != 2 || groups[0] != "wg" || groups[1] != "wg" {
-		t.Fatalf("route groups = %v, want [wg wg]", groups)
+	if len(groups) != 3 || groups[0] != "wg" || groups[1] != "wg" || groups[2] != "wg" {
+		t.Fatalf("route groups = %v, want [wg wg wg]", groups)
+	}
+	if got := pool.FallbackGroup(); got != "wg" {
+		t.Fatalf("fallback group = %q, want wg", got)
 	}
 	if g, _ := pool.RouteFor("example.com", nil, net.ParseIP("93.184.216.34"), 443, 46); g != "wg" {
 		t.Fatalf("DSCP route = %q, want wg", g)
 	}
 	if g, _ := pool.RouteFor("example.com", nil, net.ParseIP("93.184.216.34"), 443, 0); g != "" {
 		t.Fatalf("DSCP route matched DSCP 0: %q", g)
+	}
+
+	src := net.ParseIP("192.0.2.5")
+	dst := net.ParseIP("93.184.216.10")
+	if g, override := pool.RouteFor("example.com", src, dst, 8443, 0); g != "wg" || !override {
+		t.Fatalf("src/dst/port route = %q override=%v", g, override)
+	}
+	if g, _ := pool.RouteFor("example.com", net.ParseIP("198.51.100.1"), dst, 8443, 0); g != "" {
+		t.Fatalf("src route matched a foreign source: %q", g)
+	}
+	if g, _ := pool.RouteFor("example.com", src, dst, 443, 0); g != "" {
+		t.Fatalf("port route matched the wrong port: %q", g)
 	}
 }

@@ -365,6 +365,9 @@ func (p *Pool) RouteFor(host string, src, dst net.IP, port uint16, dscp uint8) (
 	return p.route(host, src, dst, port, dscp)
 }
 
+// FallbackGroup returns the configured fallback group.
+func (p *Pool) FallbackGroup() string { return p.opts.FallbackGroup }
+
 // RouteGroups returns the configured routing rule groups ("" for a rule
 // without a group). Useful for diagnostics.
 func (p *Pool) RouteGroups() []string {
