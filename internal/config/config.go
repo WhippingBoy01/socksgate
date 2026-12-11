@@ -234,14 +234,23 @@ func (u UpstreamConfig) Kind() string {
 	return "wireguard"
 }
 
-// MarshalYAML hides a weight that is equivalent to the default (1).
+// MarshalYAML hides a weight that is equivalent to the default (1) and uses
+// flow style for flat entries. Entries with nested health overrides stay in
+// block style, which is much easier to read.
 func (u UpstreamConfig) MarshalYAML() (any, error) {
 	type plain UpstreamConfig
 	out := plain(u)
 	if out.Weight <= 1 {
 		out.Weight = 0
 	}
-	return out, nil
+	node := &yaml.Node{}
+	if err := node.Encode(out); err != nil {
+		return nil, err
+	}
+	if u.Health == nil {
+		node.Style = yaml.FlowStyle
+	}
+	return node, nil
 }
 
 // WireGuardInterface returns the interface used by a wireguard upstream: the

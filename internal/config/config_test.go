@@ -397,6 +397,33 @@ func TestWireGuardUpstreamInterfaceDefaultsToName(t *testing.T) {
 	}
 }
 
+func TestMarshalUpstreamFlowStyle(t *testing.T) {
+	cfg, err := Load([]byte(`
+upstreams:
+  - {name: flat, url: "socks5://h:1"}
+  - name: nested
+    url: "socks5://h:2"
+    health: {interval: 30s}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(out)
+	if !strings.Contains(text, "- {name: flat") {
+		t.Errorf("flat upstream is not in flow style:\n%s", text)
+	}
+	if strings.Contains(text, "- {name: nested") {
+		t.Errorf("upstream with health override should stay in block style:\n%s", text)
+	}
+	if _, err := Load(out); err != nil {
+		t.Fatalf("marshaled config does not reload: %v", err)
+	}
+}
+
 func TestMarshalKeepsExplicitWeight(t *testing.T) {
 	cfg, err := Load([]byte(`
 upstreams:
