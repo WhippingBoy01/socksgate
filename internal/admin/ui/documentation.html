@@ -150,9 +150,18 @@ visible; mark on the sender or an upstream firewall (a Cisco FTD works).</div>
   <tr><td><code>socks5</code></td><td><code>url</code>, optional <code>interface</code></td><td>SOCKS5 CONNECT; domain names are passed to the provider when sniffing found one.</td></tr>
   <tr><td><code>wireguard</code></td><td><code>interface</code> (defaults to <code>name</code>)</td><td>Sockets bound to a WireGuard interface (<code>SO_BINDTODEVICE</code>), managed here or externally.</td></tr>
 </table>
-<p>Common fields: <code>weight</code> (weighted random share), <code>priority</code>
-(failover tier, lower first), <code>group</code> (routing group) and per-upstream
-<code>health</code> overrides.</p>
+<table>
+  <tr><th>Field</th><th>Default</th><th>Meaning</th></tr>
+  <tr><td><code>name</code></td><td>required</td><td>Unique name; also the WireGuard interface when <code>interface</code> is omitted.</td></tr>
+  <tr><td><code>type</code></td><td>inferred</td><td><code>socks5</code> or <code>wireguard</code>. <code>socks5</code> when <code>url</code> is set, otherwise <code>wireguard</code>.</td></tr>
+  <tr><td><code>url</code></td><td>–</td><td>SOCKS5 URL: <code>socks5://[user:pass@]host:port</code>.</td></tr>
+  <tr><td><code>interface</code></td><td><code>name</code></td><td>Interface to bind to (WireGuard tunnel). SOCKS5 can optionally use it for the provider connection.</td></tr>
+  <tr><td><code>weight</code></td><td>1</td><td>Relative share in <code>weighted_random</code>. Higher = more traffic; ignored by other strategies.</td></tr>
+  <tr><td><code>priority</code></td><td>0</td><td>Failover tier in the group. <strong>Lower is preferred</strong>; only the lowest healthy tier is used.</td></tr>
+  <tr><td><code>group</code></td><td>–</td><td>Routing group. Ungrouped upstreams form the default pool.</td></tr>
+  <tr><td><code>health</code></td><td>global</td><td>Per-upstream health-check overrides.</td></tr>
+</table>
+<p>Priority is scoped to the group: a group with one upstream uses it regardless of priority. Put traffic that should be pinned (e.g. <code>dr.dk</code>) in its own group, or set <code>override: true</code> on the routing rule to ignore priority tiers.</p>
 <h3>Choosing an upstream</h3>
 <p>The <code>balancing</code> section decides which healthy upstream a new
 connection uses. Routing groups and priority tiers are applied first, so

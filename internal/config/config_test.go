@@ -119,7 +119,7 @@ func TestInvalidConfigs(t *testing.T) {
 		"bad strategy":           minimal + "balancing: {strategy: random}",
 		"bad probe":              minimal + "health: {probe: ping}",
 		"duplicate upstream":     "upstreams: [{name: a, url: 'socks5://h:1'}, {name: a, url: 'socks5://h:2'}]",
-		"socks upstream no url":  "upstreams: [{name: a}]",
+		"socks upstream no url":  "upstreams: [{name: a, type: socks5}]",
 		"wireguard socks probe":  "upstreams: [{name: a, type: wireguard, interface: wg0, health: {probe: socks5}}]",
 		"negative priority":      "upstreams: [{name: a, url: 'socks5://h:1', priority: -1}]",
 		"readonly without token": minimal + "admin: {readonly_token: ro}",
@@ -475,5 +475,26 @@ upstreams:
 	}
 	if _, err := Load([]byte(minimal + "tunnel_icmp: true\n")); err == nil {
 		t.Fatal("expected the legacy field to fail")
+	}
+}
+
+func TestUpstreamKindInference(t *testing.T) {
+	cfg, err := Load([]byte("upstreams: [{name: wg0}]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Upstreams[0].Kind(); got != "wireguard" {
+		t.Fatalf("kind = %q, want wireguard", got)
+	}
+
+	cfg, err = Load([]byte("upstreams: [{name: a, url: 'socks5://h:1'}]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Upstreams[0].Kind(); got != "socks5" {
+		t.Fatalf("kind = %q, want socks5", got)
+	}
+	if _, err := Load([]byte("upstreams: [{name: a, type: socks5}]\n")); err == nil {
+		t.Fatal("expected a missing url for an explicit socks5 upstream to fail")
 	}
 }

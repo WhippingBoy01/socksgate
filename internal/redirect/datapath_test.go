@@ -183,7 +183,7 @@ func TestTCDataPath(t *testing.T) {
 	if ret, _, err := ingress.Test(icmp); err != nil || ret != 0 {
 		t.Fatalf("ICMP: ret=%d err=%v, want TC_ACT_OK", ret, err)
 	}
-	rs := &Redirector{flow: flow, stats: coll.Maps[mapStats], udpBlock: coll.Maps[mapUDPBlock], cfgMap: coll.Maps[mapConfig]}
+	rs := &Redirector{flow: flow, stats: coll.Maps[mapStats], udpBlock: coll.Maps[mapUDPBlock], cfgMap: coll.Maps[mapConfig], localIP: coll.Maps[mapLocalIP], interceptIP: interceptIP}
 	st, err := rs.Stats()
 	if err != nil {
 		t.Fatal(err)
@@ -299,6 +299,27 @@ func TestTCDataPath(t *testing.T) {
 	}
 	if ret, _, err := ingress.Test(buildICMPPacket(clientIP, targetIP)); err != nil || ret != 0 {
 		t.Fatalf("ICMP in direct mode: ret=%d err=%v, want TC_ACT_OK", ret, err)
+	}
+
+	// A newly created tunnel address becomes local and is no longer
+	// intercepted.
+	newLocal := net.ParseIP("198.51.100.1").To4()
+	_, out, err = ingress.Test(buildTCPPacket(clientIP, 6001, newLocal, 443, tcpFlagSYN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parseIPv4TCP(t, out); !got.dstIP.Equal(interceptIP) {
+		t.Fatalf("before UpdateLocalIPs: dst = %s, want the intercept address", got.dstIP)
+	}
+	if err := rs.UpdateLocalIPs([]net.IP{newLocal}); err != nil {
+		t.Fatal(err)
+	}
+	_, out, err = ingress.Test(buildTCPPacket(clientIP, 6002, newLocal, 443, tcpFlagSYN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parseIPv4TCP(t, out); !got.dstIP.Equal(newLocal) {
+		t.Fatalf("after UpdateLocalIPs: dst = %s, want %s", got.dstIP, newLocal)
 	}
 
 	egress := coll.Programs[progEgress]

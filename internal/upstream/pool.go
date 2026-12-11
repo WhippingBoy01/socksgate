@@ -36,6 +36,8 @@ type Route struct {
 	Ports   []uint16
 	DSCP    []uint8
 	Group   string
+	// Override ignores priority tiers within the matched group.
+	Override bool
 }
 
 func matchesNet(networks []*net.IPNet, ip net.IP) bool {
@@ -152,7 +154,7 @@ func (p *Pool) Snapshots() []Snapshot {
 	return out
 }
 
-func (p *Pool) candidates(exclude map[*Endpoint]struct{}, group string) []*Endpoint {
+func (p *Pool) candidates(exclude map[*Endpoint]struct{}, group string, ignorePriority bool) []*Endpoint {
 	var healthy, all []*Endpoint
 	hasUngrouped := false
 	for _, ep := range p.endpoints {
@@ -190,6 +192,10 @@ func (p *Pool) candidates(exclude map[*Endpoint]struct{}, group string) []*Endpo
 		return nil
 	}
 
+	if ignorePriority {
+		return list
+	}
+
 	// Lower priority values are preferred. Higher priorities only become
 	// candidates when no lower-priority endpoint is available, which gives
 	// active/standby failover in addition to load balancing.
@@ -213,23 +219,23 @@ func (p *Pool) candidates(exclude map[*Endpoint]struct{}, group string) []*Endpo
 const unknownLatency = 100 * time.Millisecond
 
 // route returns the group selected by the first matching routing rule.
-func (p *Pool) route(host string, src, dst net.IP, port uint16, dscp uint8) string {
+func (p *Pool) route(host string, src, dst net.IP, port uint16, dscp uint8) (string, bool) {
 	for _, r := range p.opts.Routes {
 		if r.matches(host, src, dst, port, dscp) {
-			return r.Group
+			return r.Group, r.Override
 		}
 	}
-	return ""
+	return "", false
 }
 
-func (p *Pool) pick(exclude map[*Endpoint]struct{}, clientKey, group string) *Endpoint {
-	list := p.candidates(exclude, group)
+func (p *Pool) pick(exclude map[*Endpoint]struct{}, clientKey, group string, ignorePriority bool) *Endpoint {
+	list := p.candidates(exclude, group, ignorePriority)
 	if len(list) == 0 && group != "" {
 		group = p.opts.FallbackGroup
-		list = p.candidates(exclude, group)
+		list = p.candidates(exclude, group, ignorePriority)
 		if len(list) == 0 {
 			group = ""
-			list = p.candidates(exclude, group)
+			list = p.candidates(exclude, group, ignorePriority)
 		}
 	}
 	if len(list) == 0 {
@@ -440,11 +446,11 @@ func (p *Pool) DialContext(ctx context.Context, host string, port uint16, origin
 	if clientIP != nil {
 		clientKey = clientIP.String()
 	}
-	group := p.route(host, clientIP, originalIP, port, dscp)
+	group, override := p.route(host, clientIP, originalIP, port, dscp)
 	tried := make(map[*Endpoint]struct{}, p.opts.MaxAttempts)
 	var errs []string
 	for range p.opts.MaxAttempts {
-		ep := p.pick(tried, clientKey, group)
+		ep := p.pick(tried, clientKey, group, override)
 		if ep == nil {
 			break
 		}

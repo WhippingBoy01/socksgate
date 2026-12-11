@@ -348,6 +348,16 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 			if err := r.wireGuard.Reconcile(newCfg); err != nil {
 				return admin.UpdateResult{}, fmt.Errorf("update wireguard: %w", err)
 			}
+			// New tunnel addresses are local and must never be intercepted.
+			if r.redirector != nil {
+				ips, err := LocalIPv4s()
+				if err != nil {
+					return admin.UpdateResult{}, fmt.Errorf("list local addresses: %w", err)
+				}
+				if err := r.redirector.UpdateLocalIPs(ips); err != nil {
+					return admin.UpdateResult{}, fmt.Errorf("update local addresses: %w", err)
+				}
+			}
 		}
 		applied = append(applied, "wireguard")
 	}
@@ -416,7 +426,7 @@ func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec
 		}
 		var ep *upstream.Endpoint
 		var err error
-		if u.Type == "wireguard" {
+		if u.Kind() == "wireguard" {
 			iface := u.WireGuardInterface()
 			ep = upstream.NewInterfaceEndpoint(u.Name, iface, u.Weight, opts)
 			ep.PeerEndpoint = peerEndpoint[iface]

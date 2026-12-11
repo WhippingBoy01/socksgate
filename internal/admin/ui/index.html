@@ -821,6 +821,7 @@ const state = {
   lastIPv6: null,
   lastICMP: null,
   flows: [],
+  flowMeta: '',
   flowSort: { key: 'age', dir: 1 },
   history: new Map(),
   procHistory: { cpu: [], rss: [] },
@@ -999,7 +1000,8 @@ async function refreshFlows() {
 
     const res = await api('/api/v1/flows?' + params.toString());
     state.flows = res.flows || [];
-    $('flow-meta').textContent = state.flows.length + ' flow(s)' + (res.truncated ? ' · truncated' : '');
+    state.flowMeta = state.flows.length + ' flow(s)' + (res.truncated ? ' · truncated' : '');
+    $('flow-meta').textContent = state.flowMeta;
     renderFlows();
     setBanner('');
     refreshUDPEvents();
@@ -1125,12 +1127,16 @@ function renderFlows() {
     return c * state.flowSort.dir;
   });
 
+  const MAX_ROWS = 500;
+  const shown = rows.slice(0, MAX_ROWS);
+  $('flow-meta').textContent = state.flowMeta + (rows.length > MAX_ROWS ? ' · showing first ' + MAX_ROWS : '');
+
   const tb = $('flows-body');
   tb.replaceChildren();
-  if (!rows.length) {
+  if (!shown.length) {
     tb.appendChild(emptyRow(7, 'No active flows match the filter'));
   }
-  for (const f of rows) {
+  for (const f of shown) {
     const tr = document.createElement('tr');
     td(tr, f.client_ip + ':' + f.client_port, 'mono');
     td(tr, f.destination_ip + ':' + f.destination_port, 'mono');

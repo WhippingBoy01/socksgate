@@ -193,6 +193,21 @@ Validate without starting anything:
 bin/socksgate -config config.yaml -check
 ```
 
+### Upstream fields
+
+| Field | Default | Meaning |
+|---|---|---|
+| `name` | required | Unique name. It is also the WireGuard interface when `interface` is omitted. |
+| `type` | inferred | `socks5` or `wireguard`. Inferred as `socks5` when `url` is set, otherwise `wireguard`. |
+| `url` | – | SOCKS5 URL for `socks5`: `socks5://[user:pass@]host:port`. |
+| `interface` | `name` for WireGuard | Interface to bind to. For SOCKS5 it optionally sends the connection to the provider through that tunnel. |
+| `weight` | 1 | Relative share in `weighted_random`. Higher means more traffic. Ignored by the other strategies. |
+| `priority` | 0 | Failover tier within the selected group. **Lower is preferred**; only the lowest tier with a healthy upstream is used. |
+| `group` | – | Routing group. Upstreams without a group form the default pool. |
+| `health` | global | Per-upstream health-check overrides. |
+
+Priority is scoped to the routing group: a group with a single upstream uses it regardless of its priority. To pin traffic (for example `dr.dk`) to one tunnel, put that upstream in its own group and route the domain to it; `override: true` on the rule also ignores priority tiers within the group.
+
 ### Upstream types
 
 | Type        | Fields                    | Transport                                      |

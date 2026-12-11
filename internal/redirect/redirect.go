@@ -138,13 +138,15 @@ type ICMPPacket struct {
 
 // Redirector owns the loaded eBPF collection and its TCX links.
 type Redirector struct {
-	coll     *ebpf.Collection
-	ingress  link.Link
-	egress   link.Link
-	flow     *ebpf.Map
-	stats    *ebpf.Map
-	udpBlock *ebpf.Map
-	cfgMap   *ebpf.Map
+	coll        *ebpf.Collection
+	ingress     link.Link
+	egress      link.Link
+	flow        *ebpf.Map
+	stats       *ebpf.Map
+	udpBlock    *ebpf.Map
+	cfgMap      *ebpf.Map
+	localIP     *ebpf.Map
+	interceptIP net.IP
 
 	udpReader  *ringbuf.Reader
 	udpDone    chan struct{}
@@ -277,18 +279,20 @@ func Attach(cfg Config) (*Redirector, error) {
 	closeReader = false
 	closeICMP = false
 	r := &Redirector{
-		coll:       coll,
-		ingress:    ingress,
-		egress:     egress,
-		flow:       coll.Maps[mapFlow],
-		stats:      coll.Maps[mapStats],
-		udpBlock:   coll.Maps[mapUDPBlock],
-		cfgMap:     coll.Maps[mapConfig],
-		udpReader:  udpReader,
-		udpDone:    make(chan struct{}),
-		icmpReader: icmpReader,
-		icmpDone:   make(chan struct{}),
-		icmpCh:     make(chan ICMPPacket, 256),
+		coll:        coll,
+		ingress:     ingress,
+		egress:      egress,
+		flow:        coll.Maps[mapFlow],
+		stats:       coll.Maps[mapStats],
+		udpBlock:    coll.Maps[mapUDPBlock],
+		cfgMap:      coll.Maps[mapConfig],
+		localIP:     coll.Maps[mapLocalIP],
+		interceptIP: ip4,
+		udpReader:   udpReader,
+		udpDone:     make(chan struct{}),
+		icmpReader:  icmpReader,
+		icmpDone:    make(chan struct{}),
+		icmpCh:      make(chan ICMPPacket, 256),
 	}
 	go r.readUDPEvents()
 	go r.readICMPEvents()
@@ -409,6 +413,47 @@ func (r *Redirector) setConfigByte(offset int, v byte) error {
 	}
 	value[offset] = v
 	return r.cfgMap.Update(key, value[:], ebpf.UpdateExist)
+}
+
+// UpdateLocalIPs synchronises the addresses that must never be intercepted.
+// It is called after WireGuard interfaces are created at runtime.
+func (r *Redirector) UpdateLocalIPs(ips []net.IP) error {
+	if r.localIP == nil {
+		return errors.New("local IP map unavailable")
+	}
+	desired := make(map[string]bool, len(ips)+1)
+	for _, ip := range ips {
+		if v4 := ip.To4(); v4 != nil {
+			desired[string(v4)] = true
+		}
+	}
+	if v4 := r.interceptIP.To4(); v4 != nil {
+		desired[string(v4)] = true
+	}
+
+	var stale [][]byte
+	key := make([]byte, 4)
+	var value [1]byte
+	it := r.localIP.Iterate()
+	for it.Next(key, value[:]) {
+		if !desired[string(key)] {
+			stale = append(stale, append([]byte(nil), key...))
+		}
+	}
+	if err := it.Err(); err != nil {
+		return err
+	}
+	for _, k := range stale {
+		if err := r.localIP.Delete(k); err != nil {
+			return err
+		}
+	}
+	for k := range desired {
+		if err := r.localIP.Put([]byte(k), []byte{1}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UpdateUDPBlock replaces the blocked UDP policy at runtime.

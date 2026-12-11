@@ -222,6 +222,18 @@ type UpstreamConfig struct {
 	Health *HealthConfig `yaml:"health,omitempty"`
 }
 
+// Kind returns the transport type: the explicit type, socks5 when a URL is
+// set, and wireguard otherwise.
+func (u UpstreamConfig) Kind() string {
+	if u.Type != "" {
+		return u.Type
+	}
+	if u.URL != "" {
+		return "socks5"
+	}
+	return "wireguard"
+}
+
 // MarshalYAML hides a weight that is equivalent to the default (1).
 func (u UpstreamConfig) MarshalYAML() (any, error) {
 	type plain UpstreamConfig
@@ -325,6 +337,8 @@ type RouteConfig struct {
 	DSCP []uint8 `yaml:"dscp,omitempty"`
 	// Group is the upstream group to use.
 	Group string `yaml:"group"`
+	// Override ignores priority tiers within the selected group.
+	Override bool `yaml:"override,omitempty"`
 }
 
 // HealthConfig controls upstream health checking. Zero values inherit from
@@ -452,12 +466,11 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("upstream %q: priority must not be negative", u.Name)
 		}
 
-		kind := u.Type
-		if kind == "" {
-			kind = "socks5"
-		}
-		switch kind {
+		switch u.Kind() {
 		case "socks5":
+			if u.URL == "" {
+				return fmt.Errorf("upstream %q: url is required for SOCKS5 upstreams", u.Name)
+			}
 			parsed, err := url.Parse(u.URL)
 			if err != nil {
 				return fmt.Errorf("upstream %q: invalid url: %w", u.Name, err)
@@ -482,7 +495,7 @@ func (c *Config) Validate() error {
 				return fmt.Errorf("upstream %q: the socks5 health probe is not valid for wireguard", u.Name)
 			}
 		default:
-			return fmt.Errorf("upstream %q: type must be socks5 or wireguard, got %q", u.Name, kind)
+			return fmt.Errorf("upstream %q: type must be socks5 or wireguard, got %q", u.Name, u.Kind())
 		}
 
 		if err := c.HealthFor(u).Validate(u.Name); err != nil {
