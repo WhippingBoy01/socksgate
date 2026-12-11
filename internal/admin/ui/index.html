@@ -1877,7 +1877,9 @@ function launchPackets(packets, trackEl, count, duration, classes, startX) {
     el.style.setProperty('--branch-y', branchY + 'px');
     el.style.setProperty('--end-x', endX + 'px');
     el.style.setProperty('--duration', duration.toFixed(2) + 's');
-    const step = Math.max(0.25, duration * 0.45);
+    // Nearly one full traversal apart: the packets form a string of
+    // pearls instead of piling up on the same path.
+    const step = Math.max(0.25, duration * 0.9);
     el.style.setProperty('--delay', (i * step).toFixed(2) + 's');
     void el.offsetWidth;
     el.classList.add('go');
