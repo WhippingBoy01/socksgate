@@ -475,3 +475,24 @@ upstreams:
 		t.Fatal("expected the reconcile error to abort the update")
 	}
 }
+
+func TestBuildPoolRoutes(t *testing.T) {
+	cfg := mustConfig(t, `
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080"}
+  - {name: b, group: wg}
+routing:
+  - {domains: [dr.dk], group: wg}
+routing_fallback_group: wg
+`)
+	pool, err := buildPool(context.Background(), cfg,
+		[]listenerSpec{{ip: net.ParseIP("127.0.0.1"), port: 15001}},
+		[]net.IP{net.ParseIP("127.0.0.1")}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := pool.RouteGroups()
+	if len(groups) != 1 || groups[0] != "wg" {
+		t.Fatalf("route groups = %v, want [wg]", groups)
+	}
+}

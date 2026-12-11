@@ -242,6 +242,10 @@ components:
         version: {type: string}
         uptime_seconds: {type: number}
         strategy: {type: string, description: Active upstream selection strategy}
+        route_groups:
+          type: array
+          items: {type: string}
+          description: Groups of the routing rules active in the current pool
         interface: {type: string}
         peer_endpoint: {type: string, description: WireGuard peer endpoint}
         intercept_addr: {type: string}
@@ -290,6 +294,10 @@ components:
         version: {type: string}
         uptime_seconds: {type: number}
         strategy: {type: string, description: Active upstream selection strategy}
+        route_groups:
+          type: array
+          items: {type: string}
+          description: Groups of the routing rules active in the current pool
         upstreams: {$ref: '#/components/schemas/UpstreamSummary'}
         socks: {$ref: '#/components/schemas/SocksMetrics'}
         process: {$ref: '#/components/schemas/ProcessStats'}

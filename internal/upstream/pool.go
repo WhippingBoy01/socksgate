@@ -359,6 +359,16 @@ func latencyOr(ep *Endpoint) time.Duration {
 	return unknownLatency
 }
 
+// RouteGroups returns the configured routing rule groups ("" for a rule
+// without a group). Useful for diagnostics.
+func (p *Pool) RouteGroups() []string {
+	out := make([]string, 0, len(p.opts.Routes))
+	for _, r := range p.opts.Routes {
+		out = append(out, r.Group)
+	}
+	return out
+}
+
 // WireGuardInterfaces returns the interface names in use, healthy ones
 // first and without duplicates.
 func (p *Pool) WireGuardInterfaces() []string {

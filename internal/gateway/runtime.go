@@ -214,6 +214,7 @@ func (r *Runtime) Status() admin.Status {
 		Version:       r.version,
 		UptimeSeconds: time.Since(r.started).Seconds(),
 		Strategy:      strategy,
+		RouteGroups:   pool.RouteGroups(),
 		Interface:     r.iface,
 		InterceptAddr: r.interceptAddr,
 		Upstreams:     pool.Snapshots(),
@@ -452,11 +453,40 @@ func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec
 		return nil, err
 	}
 
+	routes := make([]upstream.Route, 0, len(cfg.Routing))
+	for i, rc := range cfg.Routing {
+		route := upstream.Route{
+			Group:    rc.Group,
+			Domains:  rc.Domains,
+			Ports:    rc.Ports,
+			DSCP:     rc.DSCP,
+			Override: rc.Override,
+		}
+		for _, v := range rc.Src {
+			n, err := config.ParseIPv4CIDR(v)
+			if err != nil {
+				return nil, fmt.Errorf("routing[%d].src: %w", i, err)
+			}
+			route.Src = append(route.Src, n)
+		}
+		for _, v := range rc.Dst {
+			n, err := config.ParseIPv4CIDR(v)
+			if err != nil {
+				return nil, fmt.Errorf("routing[%d].dst: %w", i, err)
+			}
+			route.Dst = append(route.Dst, n)
+		}
+		routes = append(routes, route)
+	}
+
 	return upstream.NewPool(endpoints, upstream.Options{
 		Strategy:       cfg.Balancing.Strategy,
 		MaxAttempts:    cfg.Balancing.MaxAttempts,
 		AllowUnhealthy: cfg.Balancing.AllowUnhealthy,
 		DialTimeout:    cfg.Relay.DialTimeout.Std(),
+		StickyTTL:      cfg.Balancing.StickyTTL.Std(),
+		Routes:         routes,
+		FallbackGroup:  cfg.RoutingFallbackGroup,
 	}), nil
 }
 
