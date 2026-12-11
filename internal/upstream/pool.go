@@ -359,6 +359,12 @@ func latencyOr(ep *Endpoint) time.Duration {
 	return unknownLatency
 }
 
+// RouteFor returns the routing decision for a connection. It is exported for
+// diagnostics and tests.
+func (p *Pool) RouteFor(host string, src, dst net.IP, port uint16, dscp uint8) (string, bool) {
+	return p.route(host, src, dst, port, dscp)
+}
+
 // RouteGroups returns the configured routing rule groups ("" for a rule
 // without a group). Useful for diagnostics.
 func (p *Pool) RouteGroups() []string {

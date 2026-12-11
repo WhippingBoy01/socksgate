@@ -483,6 +483,7 @@ upstreams:
   - {name: b, group: wg}
 routing:
   - {domains: [dr.dk], group: wg}
+  - {dscp: [46], group: wg}
 routing_fallback_group: wg
 `)
 	pool, err := buildPool(context.Background(), cfg,
@@ -492,7 +493,13 @@ routing_fallback_group: wg
 		t.Fatal(err)
 	}
 	groups := pool.RouteGroups()
-	if len(groups) != 1 || groups[0] != "wg" {
-		t.Fatalf("route groups = %v, want [wg]", groups)
+	if len(groups) != 2 || groups[0] != "wg" || groups[1] != "wg" {
+		t.Fatalf("route groups = %v, want [wg wg]", groups)
+	}
+	if g, _ := pool.RouteFor("example.com", nil, net.ParseIP("93.184.216.34"), 443, 46); g != "wg" {
+		t.Fatalf("DSCP route = %q, want wg", g)
+	}
+	if g, _ := pool.RouteFor("example.com", nil, net.ParseIP("93.184.216.34"), 443, 0); g != "" {
+		t.Fatalf("DSCP route matched DSCP 0: %q", g)
 	}
 }
