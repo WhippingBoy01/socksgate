@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.11.0] - 2026-12-12
+
+### Added
+- Line numbers in the configuration editor.
+- Tooltips on the upstream type icons (WireGuard, SOCKS5, eBPF, ...).
+- Flow-style YAML for flat upstream entries.
+- The motion toggle now lives in the top bar.
+
+### Changed
+- The default `udp_mode` (`drop`) is omitted from the configuration
+  document.
+- Packets in the journey animation are spaced almost a full traversal apart.
+- The "Direct" panel title is capitalised.
+
+### Fixed
+- Routing rules and `sticky_ttl` were never passed to the upstream pool, so
+  routing did not work in the running binary.
+- The line-number gutter overlapped the configuration text.
+
 ## [0.10.1] - 2026-12-11
 
 ### Added
