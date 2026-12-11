@@ -406,10 +406,7 @@
   .legend .item { display: inline-flex; align-items: center; gap: 6px; }
   .legend .swatch { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
   .legend .val { color: var(--text-2); font-family: var(--font-mono); }
-  .icon-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--muted); }
-  #tab-flows > .icon-legend { justify-content: flex-end; margin-bottom: 10px; }
   #tab-flows #flow-meta { margin-left: auto; }
-  .icon-legend .item { display: inline-flex; align-items: center; gap: 4px; }
   .upstream-label { display: inline-flex; align-items: center; gap: 6px; }
   #tab-flows th, #tab-flows td { padding-left: 20px; padding-right: 20px; }
 
@@ -1094,23 +1091,6 @@ function upstreamLabel(name) {
   return wrap;
 }
 
-function renderIconLegend() {
-  const el = $('icon-legend');
-  if (!el) return;
-  const entries = [
-    { icons: ['wireguard'], label: 'WireGuard' },
-    { icons: ['socks'], label: 'SOCKS5' },
-    { icons: ['wireguard', 'socks'], label: 'SOCKS5 via tunnel' },
-  ];
-  el.replaceChildren();
-  for (const entry of entries) {
-    const item = document.createElement('span');
-    item.className = 'item';
-    for (const icon of entry.icons) item.append(typeIcon(icon));
-    item.append(document.createTextNode(entry.label));
-    el.append(item);
-  }
-}
 
 function renderFlows() {
   const rows = state.flows.slice().sort((a, b) => {
@@ -1550,9 +1530,19 @@ const PATH_ICONS = {
   target: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.6 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.6-3.8-9S9.5 5.5 12 3Z"/></svg>',
 };
 
+const ICON_TITLES = {
+  ingress: 'Ingress interface',
+  bee: 'eBPF',
+  intercept: 'Intercept listener',
+  wireguard: 'WireGuard',
+  socks: 'SOCKS5',
+  target: 'Destination',
+};
+
 function typeIcon(name) {
   const el = document.createElement('span');
   el.className = 'type-icon' + (name === 'wireguard' ? ' wireguard' : '') + (name === 'bee' ? ' ebpf' : '') + (name === 'target' ? ' globe' : '');
+  el.title = ICON_TITLES[name] || name;
   el.innerHTML = PATH_ICONS[name] || '';
   return el;
 }
@@ -2116,7 +2106,6 @@ $('motion-toggle').addEventListener('click', () => {
 });
 applyMotion();
 
-renderIconLegend();
 initTypeIcons();
 refreshStatus();
 window.setInterval(() => {
