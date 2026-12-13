@@ -580,7 +580,7 @@
           <div id="legend-rate" class="legend"></div>
         </div>
         <div class="card chart-card">
-          <div class="chart-title"><span class="label">Process CPU</span><span class="unit">% of one core</span></div>
+          <div class="chart-title"><span class="label">Process CPU</span><span class="unit" id="cpu-unit">% of one core</span></div>
           <canvas id="chart-cpu" aria-label="Process CPU chart" role="img"></canvas>
           <div id="legend-cpu" class="legend"></div>
         </div>
@@ -769,10 +769,6 @@
       <button id="config-save" type="button" title="Apply and write to disk">Save</button>
       <button id="config-reload" type="button" class="ghost" title="Discard local edits and reload the running configuration">Reload</button>
     </div>
-    <p class="hint" style="margin:0 0 10px">
-      Upstreams, balancing, health, routing, sniff, relay timeouts, block_udp_ports, log_level, admin token/GUI and icmp_mode apply immediately.
-      admin listener/TLS needs a restart.
-    </p>
     <div class="editor">
       <div id="config-gutter" class="editor-gutter" aria-hidden="true"></div>
       <pre id="config-highlight" aria-hidden="true"><code></code></pre>
@@ -837,6 +833,7 @@ const state = {
   flowSort: { key: 'age', dir: 1 },
   history: new Map(),
   procHistory: { cpu: [], rss: [] },
+  coreHistory: new Map(),
   udpHistory: [],
   udpEvents: [],
   lastSample: null,
@@ -965,6 +962,8 @@ async function refreshStatus() {
     $('v-udp').textContent = e ? intFmt.format(e.udp_dropped) + ' UDP dropped' : '-';
 
     const pr = st.process || {};
+    state.cpus = Number(pr.cpus) || 1;
+    $('cpu-unit').textContent = '% of 1 core · ' + state.cpus + ' cores';
     $('v-cpu').textContent = fmtNum(pr.cpu_percent) + ' %';
     const cpus = pr.cpus || 1;
     $('v-load').textContent = (Number(pr.cpu_percent || 0) / 100).toFixed(1) + ' of ' + cpus +
@@ -1378,6 +1377,18 @@ function recordHistory(upstreams, process, ebpf) {
 
   pushCapped(state.procHistory.cpu, Number(process.cpu_percent) || 0);
   pushCapped(state.procHistory.rss, (Number(process.rss_bytes) || 0) / 1024 / 1024);
+
+  const cores = process.cores || [];
+  const presentCores = new Set(cores.map((c) => String(c.cpu)));
+  for (const key of state.coreHistory.keys()) {
+    if (!presentCores.has(key)) state.coreHistory.delete(key);
+  }
+  for (const c of cores) {
+    const key = String(c.cpu);
+    let values = state.coreHistory.get(key);
+    if (!values) { values = []; state.coreHistory.set(key, values); }
+    pushCapped(values, Number(c.percent) || 0);
+  }
 }
 
 function niceMax(v) {
@@ -1453,13 +1464,16 @@ function drawChart(canvas, series) {
     ctx.lineTo(pts[pts.length - 1][0], pad.t + h);
     ctx.closePath();
     const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + h);
-    grad.addColorStop(0, hexToRgba(s.color, 0.22));
-    grad.addColorStop(1, hexToRgba(s.color, 0));
+    grad.addColorStop(0, s.color);
+    grad.addColorStop(1, s.color);
+    ctx.save();
+    ctx.globalAlpha = 0.22;
     ctx.fillStyle = grad;
     ctx.fill();
+    ctx.restore();
 
     ctx.strokeStyle = s.color;
-    ctx.lineWidth = 1.8;
+    ctx.lineWidth = s.width || 1.8;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -1491,7 +1505,7 @@ function renderLegend(id, series, format) {
     const val = document.createElement('span');
     val.className = 'val';
     const last = s.values.length ? s.values[s.values.length - 1] : 0;
-    val.textContent = format(last);
+    val.textContent = (s.format || format)(last);
     item.append(swatch, name, val);
     el.append(item);
   }
@@ -1515,7 +1529,24 @@ function refreshGraphs() {
   renderLegend('legend-latency', latency, (v) => fmtNum(v) + ' ms');
   renderLegend('legend-rate', rate, (v) => fmtNum(v) + ' MiB/s');
 
-  const cpu = [{ name: 'process', color: CHART_COLORS[0], values: state.procHistory.cpu }];
+  const coreEntries = [...state.coreHistory.entries()].sort((a, b) => Number(a[0]) - Number(b[0]));
+  const coreSeries = coreEntries.map(([cpu, values], i, all) => ({
+    name: 'cpu' + cpu,
+    color: 'hsl(' + Math.round((i * 360) / Math.max(all.length, 1)) + ' 72% 62%)',
+    width: 1.2,
+    fill: false,
+    values,
+  }));
+  const cpu = [
+    ...coreSeries,
+    {
+      name: 'process',
+      color: CHART_COLORS[0],
+      width: 2.6,
+      values: state.procHistory.cpu,
+      format: (v) => fmtNum(v) + ' % · ' + (v / 100).toFixed(1) + ' / ' + state.cpus + ' cores',
+    },
+  ];
   const mem = [{ name: 'rss', color: CHART_COLORS[1], values: state.procHistory.rss }];
   const udp = [{ name: 'dropped', color: CHART_COLORS[3], values: state.udpHistory }];
   drawChart($('chart-cpu'), cpu);
