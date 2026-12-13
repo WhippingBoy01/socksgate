@@ -5,7 +5,8 @@
 # `go build` works without a BPF toolchain.
 
 GO        ?= go
-VERSION   ?=
+VERSION   ?= $(shell sed -n 's/.*var version = "\(.*\)"/\1/p' cmd/socksgate/main.go)
+ARCH      ?= $(shell dpkg --print-architecture 2>/dev/null || echo amd64)
 PREFIX    ?= /usr/local
 BINDIR    ?= $(PREFIX)/bin
 SYSCONFDIR ?= /etc/socksgate
@@ -30,7 +31,7 @@ ifneq ($(VERSION),)
 LDFLAGS := -ldflags "-X main.version=$(VERSION)"
 endif
 
-.PHONY: all bpf build test test-ebpf vet clean install install-system uninstall
+.PHONY: all bpf build test test-ebpf vet clean install install-system uninstall deb
 
 all: build
 
@@ -57,7 +58,8 @@ install: build
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(SYSCONFDIR) $(DESTDIR)$(SYSTEMD_UNIT_DIR)
 	install -m 0755 bin/socksgate $(DESTDIR)$(BINDIR)/socksgate
 	test -e $(DESTDIR)$(SYSCONFDIR)/config.yaml || install -m 0600 config.example.yaml $(DESTDIR)$(SYSCONFDIR)/config.yaml
-	install -m 0644 deploy/socksgate.service $(DESTDIR)$(SYSTEMD_UNIT_DIR)/socksgate.service
+	sed 's|/usr/local/bin/socksgate|$(BINDIR)/socksgate|' deploy/socksgate.service > $(DESTDIR)$(SYSTEMD_UNIT_DIR)/socksgate.service
+	chmod 0644 $(DESTDIR)$(SYSTEMD_UNIT_DIR)/socksgate.service
 	@echo "Installed. Create the service user and enable the unit:"
 	@echo "  useradd --system --no-create-home --shell /usr/sbin/nologin socksgate"
 	@echo "  chown -R socksgate:socksgate $(SYSCONFDIR)"
@@ -79,6 +81,33 @@ else
 	systemctl restart socksgate
 	@echo "socksgate installed and running."
 endif
+
+# deb builds a Debian package with dpkg-deb (no extra tooling).
+DEB_VERSION := $(subst -,,$(VERSION))
+DEB_ROOT    := debian/socksgate
+
+deb: build
+	rm -rf $(DEB_ROOT)
+	mkdir -p dist
+	$(MAKE) install DESTDIR=$(CURDIR)/$(DEB_ROOT) PREFIX=/usr SYSTEMD_UNIT_DIR=/usr/lib/systemd/system
+	mkdir -p $(DEB_ROOT)/DEBIAN
+	printf '%s\n' \
+	  'Package: socksgate' \
+	  'Version: $(DEB_VERSION)' \
+	  'Architecture: $(ARCH)' \
+	  'Maintainer: socksgate contributors <noreply@example.com>' \
+	  'Section: net' \
+	  'Priority: optional' \
+	  'Description: transparent SOCKS5 gateway with eBPF interception' \
+	  ' Intercepts forwarded IPv4/TCP traffic with eBPF and relays it through' \
+	  ' SOCKS5 providers and WireGuard tunnels.' \
+	  > $(DEB_ROOT)/DEBIAN/control
+	printf '/etc/socksgate/config.yaml\n' > $(DEB_ROOT)/DEBIAN/conffiles
+	install -m 0755 deploy/deb/postinst $(DEB_ROOT)/DEBIAN/postinst
+	install -m 0755 deploy/deb/prerm $(DEB_ROOT)/DEBIAN/prerm
+	install -m 0755 deploy/deb/postrm $(DEB_ROOT)/DEBIAN/postrm
+	dpkg-deb --root-owner-group --build $(DEB_ROOT) dist/socksgate_$(DEB_VERSION)_$(ARCH).deb
+	@echo "Built dist/socksgate_$(DEB_VERSION)_$(ARCH).deb"
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/socksgate

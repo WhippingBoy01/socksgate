@@ -1,0 +1,20 @@
+# Example: run socksgate as a transparent gateway on the host network.
+#
+# host networking is required to intercept the host's traffic; the
+# capabilities are the same as in the systemd unit. Flatpak/Snap are not
+# suitable for this workload.
+services:
+  socksgate:
+    build: .
+    image: socksgate:local
+    container_name: socksgate
+    restart: unless-stopped
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [BPF, NET_ADMIN, NET_RAW, PERFMON]
+    ulimits:
+      memlock: -1
+      nofile: 1048576
+    volumes:
+      - /etc/socksgate:/etc/socksgate
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro

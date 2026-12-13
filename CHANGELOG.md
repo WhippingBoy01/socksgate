@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.13.0] - 2026-12-13
+
+### Added
+- Debian/Ubuntu package (`make deb`, conffile configuration, postinst user and
+  unit setup).
+- Container image (scratch-based Dockerfile), docker-compose example and a
+  Kubernetes DaemonSet with the required capabilities.
+- The release workflow publishes `.deb` packages and the multi-arch container
+  image to GHCR.
+
+### Fixed
+- `install` rewrites the systemd unit with the configured `BINDIR` instead of
+  assuming `/usr/local/bin`.
+
 ## [0.12.0] - 2026-12-13
 
 ### Added

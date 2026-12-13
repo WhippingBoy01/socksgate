@@ -1,6 +1,7 @@
 # build output
 /bin/
 /dist/
+debian/
 *.test
 *.out
 

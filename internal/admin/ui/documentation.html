@@ -324,6 +324,13 @@ updated when a connection closes, so a long-lived connection only shows up when
 it ends. Graphs keep the last 10 minutes in the browser and start over when the
 page is reloaded.</p>
 
+<h3>Packages and containers</h3>
+<p><code>make deb</code> builds a Debian package (binary, systemd unit and a
+conffile configuration). The container image needs host networking and the
+capabilities: <code>--cap-add BPF,NET_ADMIN,NET_RAW,PERFMON</code>; a Kubernetes
+DaemonSet is provided in <code>deploy/k8s/</code>. Flatpak and Snap cannot grant
+these privileges.</p>
+
 <h2 id="api">API and web UI</h2>
 <p>Enable it with <code>admin.listen</code>. When <code>admin.token</code> is set, send
 <code>Authorization: Bearer &lt;token&gt;</code>. <code>admin.readonly_token</code> grants

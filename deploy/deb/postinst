@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+id -u socksgate >/dev/null 2>&1 ||
+  useradd --system --no-create-home --shell /usr/sbin/nologin socksgate
+chown -R socksgate:socksgate /etc/socksgate
+
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+  systemctl enable socksgate || true
+fi
+
+echo "socksgate installed."
+echo "Edit /etc/socksgate/config.yaml (admin token, upstreams), then:"
+echo "  systemctl start socksgate && systemctl status socksgate"

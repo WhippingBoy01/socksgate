@@ -1,0 +1,100 @@
+# socksgate on Kubernetes.
+#
+# Apply with:
+#   kubectl apply -f deploy/k8s/socksgate.yaml
+#
+# The namespace must allow the privileged Pod Security level: hostNetwork
+# and additional capabilities are both rejected at the baseline level.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: socksgate
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: socksgate-config
+  namespace: socksgate
+data:
+  # Replace the upstreams with your own. The file is read at startup and can
+  # be changed through the API afterwards.
+  config.yaml: |
+    log_level: info
+    admin:
+      listen: "127.0.0.1:9090"
+    upstreams:
+      - name: wg0
+        interface: wg0
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: socksgate
+  namespace: socksgate
+spec:
+  selector:
+    matchLabels:
+      app: socksgate
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: socksgate
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      priorityClassName: system-node-critical
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: socksgate
+          image: ghcr.io/whippingboy01/socksgate:latest
+          imagePullPolicy: IfNotPresent
+          args: ["-config", "/etc/socksgate/config.yaml"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["BPF", "NET_ADMIN", "NET_RAW", "PERFMON"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/socksgate
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 9090
+            scheme: HTTPS
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 9090
+            scheme: HTTPS
+            initialDelaySeconds: 5
+            periodSeconds: 20
+      volumes:
+        - name: config
+          configMap:
+            name: socksgate-config
+        - name: tmp
+          emptyDir: {}

@@ -467,6 +467,37 @@ higher. `idle_timeout` (default `0` = off) closes connections without traffic
 in either direction; a non-zero value disables the zero-copy `splice` fast
 path.
 
+## Packages and containers
+
+### Debian/Ubuntu package
+```sh
+make deb        # -> dist/socksgate_<version>_<arch>.deb
+sudo apt install ./dist/socksgate_0.13.0_amd64.deb
+```
+The package installs `/usr/bin/socksgate`, the systemd unit and
+`/etc/socksgate/config.yaml` (a conffile, so upgrades keep your credentials).
+The postinst creates the `socksgate` user and enables the unit. If a
+configuration already exists (for example from a source install), dpkg asks
+what to do with it; keep the old one with
+`sudo dpkg --force-confold --configure socksgate` or
+`apt install -o Dpkg::Options::="--force-confold" ./socksgate_*.deb`.
+
+### Container
+```sh
+docker compose up -d          # see docker-compose.yml
+# or:
+docker run --rm --network host \
+  --cap-add BPF --cap-add NET_ADMIN --cap-add NET_RAW --cap-add PERFMON \
+  --ulimit memlock=-1 --ulimit nofile=1048576 \
+  -v /etc/socksgate:/etc/socksgate socksgate
+```
+Host networking and the capabilities are required to intercept the host's
+traffic. A Kubernetes DaemonSet is in
+[`deploy/k8s/socksgate.yaml`](deploy/k8s/socksgate.yaml); its namespace must
+allow the privileged Pod Security level. The image is published to
+`ghcr.io/whippingboy01/socksgate`. Flatpak and Snap are not suitable: they
+cannot grant the required BPF/networking capabilities.
+
 ## Run
 
 ```sh
