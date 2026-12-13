@@ -800,7 +800,7 @@
       <a href="/api/openapi.yaml" target="_blank" rel="noreferrer">openapi.yaml</a> ·
       <a href="/metrics" target="_blank" rel="noreferrer">metrics</a>
     </p>
-    <p class="muted" style="font-size:12px">The Swagger UI page loads its assets from unpkg.com; the API itself works offline. Read-only tokens can access the monitoring endpoints but not the configuration endpoints.</p>
+    <p class="muted" style="font-size:12px">Swagger UI is served locally, so the API and docs work offline. Read-only tokens can access the monitoring endpoints but not the configuration endpoints.</p>
   </section>
 </main>
 
@@ -818,6 +818,7 @@ const state = {
   upstreams: [],
   interface: '',
   strategy: '',
+  configRevision: '',
   path: new Map(),
   pathSig: '',
   bypassPackets: [],
@@ -1282,6 +1283,7 @@ async function loadConfig() {
     const doc = await api('/api/v1/config');
     $('config-path').textContent = doc.path;
     $('config-yaml').value = doc.yaml;
+    state.configRevision = doc.revision || '';
     updateHighlight();
     setDirty(false);
     configErrorLine = 0;
@@ -1309,8 +1311,9 @@ async function applyConfig(persist) {
     setConfigResult('Saving...');
     const res = await api('/api/v1/config', {
       method: 'PUT',
-      body: JSON.stringify({ yaml, persist })
+      body: JSON.stringify({ yaml, persist, revision: state.configRevision })
     });
+    if (res.revision) state.configRevision = res.revision;
 
     const lines = [persist ? 'Saved to disk and applied.' : 'Applied (not written to disk).'];
     if (res.applied && res.applied.length) lines.push('Applied now: ' + res.applied.join(', '));
@@ -1329,7 +1332,9 @@ async function applyConfig(persist) {
   } catch (err) {
     const msg = err.message.startsWith('unauthorized')
       ? 'Unauthorized: enter the API token in the top bar.'
-      : 'Not saved: ' + err.message;
+      : err.message.includes('reload before saving')
+        ? 'Not saved: the configuration changed on the server. Press Reload to fetch it, then redo your edit.'
+        : 'Not saved: ' + err.message;
     setConfigResult(msg, 'bad');
     markConfigError(err.message);
     setBanner(err.message);

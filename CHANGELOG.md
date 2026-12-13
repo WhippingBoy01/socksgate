@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.12.0] - 2026-12-13
+
+### Added
+- Config documents carry a `revision`; a save based on an outdated revision is
+  rejected with HTTP 409 instead of overwriting newer changes.
+- Automatic `config.yaml.orig` backup before the first save through the API.
+- End-to-end integration test (client -> gateway -> SOCKS5 -> target in network
+  namespaces) and a CI kernel matrix (Ubuntu 24.04 and latest).
+- Rate limiting for the admin API (50 req/s per client, burst 100; health
+  endpoints exempt).
+- Vendored Swagger UI (served locally, CSP restricted to 'self').
+- Scheduled maintenance workflows: daily `govulncheck`, a daily check for new
+  Go patch releases (both open an issue) and CodeQL code scanning.
+- `AGENTS.md` with repository guidance.
+
+### Changed
+- Removing `admin.token` at runtime is refused while the API listens on a
+  non-loopback address.
+
+### Fixed
+- Documentation drift: a test now requires every YAML setting in README and the
+  in-app docs.
+
 ## [0.11.0] - 2026-12-12
 
 ### Added

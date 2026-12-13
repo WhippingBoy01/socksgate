@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -175,6 +176,9 @@ func TestSaveConfig(t *testing.T) {
 	cfg := mustConfig(t, secretConfig)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("previous: content\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := saveConfig(path, cfg); err != nil {
 		t.Fatal(err)
@@ -196,6 +200,27 @@ func TestSaveConfig(t *testing.T) {
 	}
 	if reloaded.Upstreams[0].URL != cfg.Upstreams[0].URL {
 		t.Fatalf("round trip changed URL: %s", reloaded.Upstreams[0].URL)
+	}
+
+	// The first save keeps the previous file content as .orig.
+	backup, err := os.ReadFile(path + ".orig")
+	if err != nil {
+		t.Fatalf("no backup written: %v", err)
+	}
+	if string(backup) != "previous: content\n" {
+		t.Fatalf("backup = %q", backup)
+	}
+	if st, err := os.Stat(path + ".orig"); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("backup mode = %v", st.Mode().Perm())
+	}
+
+	// A second save does not overwrite the original backup.
+	cfg.Upstreams[0].URL = "socks5://other:1"
+	if err := saveConfig(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := os.ReadFile(path + ".orig"); string(again) != string(backup) {
+		t.Fatal("the backup was overwritten")
 	}
 }
 
@@ -226,7 +251,7 @@ upstreams:
 log_level: debug
 upstreams:
   - {name: b, url: "socks5://127.0.0.1:1081", health: {enabled: false}}
-`), false)
+`), false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +272,7 @@ upstreams:
 	}
 
 	before := rt.Pool()
-	if _, err := rt.UpdateConfig([]byte("upstreams: []"), false); err == nil {
+	if _, err := rt.UpdateConfig([]byte("upstreams: []"), false, ""); err == nil {
 		t.Fatal("expected invalid config to be rejected")
 	}
 	if rt.Pool() != before {
@@ -325,7 +350,7 @@ sniff: {enabled: true, timeout: 50ms, max_bytes: 2048}
 relay: {idle_timeout: 7s}
 upstreams:
   - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
-`), false)
+`), false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +398,7 @@ upstreams:
 admin: {token: new, gui: false}
 upstreams:
   - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
-`), false)
+`), false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +463,7 @@ wireguard:
         allowed_ips: ["0.0.0.0/0"]
 upstreams:
   - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
-`), false)
+`), false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -471,7 +496,7 @@ wireguard:
         allowed_ips: ["0.0.0.0/0"]
 upstreams:
   - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
-`), false); err == nil {
+`), false, ""); err == nil {
 		t.Fatal("expected the reconcile error to abort the update")
 	}
 }
@@ -518,4 +543,94 @@ routing_fallback_group: wg
 	if g, _ := pool.RouteFor("example.com", src, dst, 443, 0); g != "" {
 		t.Fatalf("port route matched the wrong port: %q", g)
 	}
+}
+
+func TestRuntimeConfigRevision(t *testing.T) {
+	ctx := context.Background()
+	cfg := mustConfig(t, `
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
+`)
+	rt, err := New(ctx, Options{
+		ConfigPath:    filepath.Join(t.TempDir(), "config.yaml"),
+		Config:        cfg,
+		Logger:        slog.Default(),
+		Metrics:       socks.NewMetrics(),
+		InterceptAddr: "127.0.0.1:15001",
+		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
+		Version:       "test",
+		Started:       time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doc, err := rt.ConfigDocument()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Revision == "" {
+		t.Fatal("no revision in the document")
+	}
+
+	// A stale revision is rejected and nothing changes.
+	oldRevision := doc.Revision
+	updated := strings.Replace(doc.YAML, "127.0.0.1:1080", "127.0.0.1:1081", 1)
+	if _, err := rt.UpdateConfig([]byte(updated), false, "stale"); !errors.Is(err, admin.ErrConfigConflict) {
+		t.Fatalf("err = %v, want a conflict", err)
+	}
+	if cur, _ := rt.ConfigDocument(); cur.Revision != oldRevision {
+		t.Fatal("configuration changed after a rejected update")
+	}
+
+	// The current revision is accepted and returns the new one.
+	res, err := rt.UpdateConfig([]byte(updated), false, oldRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Revision == "" || res.Revision == oldRevision {
+		t.Fatalf("revision after update = %q", res.Revision)
+	}
+
+	// An empty revision skips the check (CLI/curl compatibility).
+	if _, err := rt.UpdateConfig([]byte(doc.YAML), false, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRuntimeRefusesTokenRemovalOnExposedAdmin(t *testing.T) {
+	ctx := context.Background()
+	cfg := mustConfig(t, `
+admin: {listen: "0.0.0.0:9090", token: secret}
+upstreams:
+  - {name: a, url: "socks5://127.0.0.1:1080", health: {enabled: false}}
+`)
+	rt, err := New(ctx, Options{
+		ConfigPath:    filepath.Join(t.TempDir(), "config.yaml"),
+		Config:        cfg,
+		Logger:        slog.Default(),
+		Metrics:       socks.NewMetrics(),
+		InterceptAddr: "127.0.0.1:15001",
+		LocalIPs:      []net.IP{net.ParseIP("127.0.0.1")},
+		Version:       "test",
+		Started:       time.Now(),
+		AdminListen:   "0.0.0.0:9090",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	noToken := string(mustMarshal(t, cfg))
+	if _, err := rt.UpdateConfig([]byte(strings.Replace(noToken, "token: secret", "token: \"\"", 1)), false, ""); err == nil {
+		t.Fatal("expected removing the token on an exposed listener to fail")
+	}
+}
+
+func mustMarshal(t *testing.T, cfg *config.Config) []byte {
+	t.Helper()
+	data, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

@@ -197,8 +197,8 @@ bin/socksgate -config config.yaml -check
 
 `sniff.enabled` (default `false`) reads the first bytes of an intercepted
 connection to recover the TLS SNI or HTTP Host, which is then used for domain
-routing and passed to SOCKS5 providers. `sniff.timeout` (100ms) and
-`sniff.max_bytes` (4096) bound the read; the bytes are replayed to the
+routing and passed to SOCKS5 providers. The `timeout` (100ms) and
+`max_bytes` (4096) settings bound the read; the bytes are replayed to the
 upstream. WireGuard upstreams keep dialing the original destination IP.
 
 ### Upstream fields
@@ -262,8 +262,10 @@ wireguard:
   values override the allocation; `route: {enabled: false}` disables it.
 - `mtu` defaults to 1420 and `persistent_keepalive` to 25 seconds (set `0` to
   disable it).
-- `listen_port` sets the local UDP port (0 = kernel chosen) and
-  `preshared_key` is an optional per-peer secret.
+- `address` lists the interface addresses (at least one IPv4), `listen_port`
+  sets the local UDP port (0 = kernel chosen) and `private_key` is the
+  interface key. Each entry under `peers` has a `public_key`, an `endpoint`
+  (`host:port`), optional `allowed_ips` and an optional `preshared_key`.
 - IPv6 addresses are skipped (with a warning) if the kernel was booted with
   IPv6 disabled; the proxy itself is IPv4-only.
 - If every tunnel is managed here, `wireguard-tools` is not needed – only
@@ -433,14 +435,20 @@ the candidates of the selected group and lowest priority tier.
 | `least_latency` | Picks the candidate with the lowest health-probe EWMA latency. | Some upstreams are consistently faster. |
 | `sticky` | Keeps a client IP on one upstream for `sticky_ttl` (default 10m), then re-picks; the first pick uses weights. | Session consistency matters (logins, video, captchas). |
 
+The `strategy` field picks one of these; the section was called `selection`
+before 0.7.0.
+
+- Setting `enabled` to false in `health` turns probing off.
 - `weight` (default 1) only affects `weighted_random`.
 - `priority` (default 0) is a failover tier: lower values are used first, and
   higher tiers are only considered when all lower tiers are unhealthy.
 - `max_attempts` (default 3) retries a failed connection on other upstreams.
+  The section was called `selection` before 0.7.0.
 - `allow_unhealthy` (default false) uses unhealthy upstreams when none are left.
 - `sticky_ttl` (default 10m) is the sticky assignment lifetime.
 - Health checks run per upstream with hysteresis (`fail_threshold` /
-  `success_threshold`), an EWMA latency and a short cooldown after a failed
+  `success_threshold`), a `probe` (tcp/socks5/connect) with a `target`, an
+  EWMA latency and a short cooldown after a failed
   data connection. Probes: `tcp` (connect to the SOCKS port only), `socks5`
   (handshake and auth), `connect` (full CONNECT to `target`). For WireGuard,
   `tcp` and `connect` both dial the probe target through the tunnel. An
@@ -452,11 +460,12 @@ the candidates of the selected group and lowest priority tier.
 
 ### Relay
 
-`relay.dial_timeout` bounds one upstream connection attempt (TCP connect plus
+The `relay` section controls the userspace TCP relay.
+`dial_timeout` bounds one upstream connection attempt (TCP connect plus
 SOCKS negotiation, or the WireGuard dial); with `max_attempts` the total can be
-higher. `relay.idle_timeout` (default `0` = off) closes connections without
-traffic in either direction; a non-zero value disables the zero-copy `splice`
-fast path.
+higher. `idle_timeout` (default `0` = off) closes connections without traffic
+in either direction; a non-zero value disables the zero-copy `splice` fast
+path.
 
 ## Run
 
@@ -558,6 +567,10 @@ admin:
 Without `tls_cert`/`tls_key`, a self-signed certificate is generated in memory
 when TLS is enabled, so browsers will show a certificate warning.
 
+The `admin` fields are `listen` (HTTP address), `token`, `readonly_token`,
+`gui` (serve the web UI, default true) and `tls` (`auto`, `true` or `false`),
+plus `tls_cert`/`tls_key`.
+
 When `admin.token` is set, send `Authorization: Bearer <token>` on every
 `/api/v1/*` and `/metrics` request. `admin.readonly_token` is an optional second
 token that only grants access to the read-only monitoring endpoints
@@ -606,7 +619,11 @@ jq -Rs '{yaml: ., persist: true}' config.yaml | curl -s -X PUT \
 ```
 
 The config editor shows secrets redacted as `__SOCKSGATE_SECRET__`; submitting an
-unchanged placeholder restores the running secret. Saving writes the document
+unchanged placeholder restores the running secret. Each document carries a
+`revision`: if the configuration changed on the server since you loaded it, a
+save is rejected with **409** instead of silently overwriting the newer version.
+The configuration file is owned by the service; before the first save through
+the API the previous file is kept as `config.yaml.orig` (mode 0600). Saving writes the document
 back to the path socksgate was started with (mode 0600). Changes to
 `upstreams`, `balancing`, `health`, `routing` and `relay.dial_timeout` are
 hot-applied by swapping the upstream pool; `udp_mode` and `icmp_mode`
@@ -617,9 +634,9 @@ changes to `admin.listen`/TLS need a restart.
 
 Web UI: `http://127.0.0.1:9090/` – overview with live CPU, memory, OS threads,
 goroutines and load, per-upstream latency/throughput graphs, active flows
-(with the chosen upstream) and a config editor. The Swagger UI page pins
-`swagger-ui-dist` 5.36.0 from unpkg.com with Subresource Integrity; the API and
-the OpenAPI document work offline.
+(with the chosen upstream) and a config editor. Swagger UI (`swagger-ui-dist` 5.36.0, Apache-2.0) is vendored under
+`internal/admin/ui/swagger/` and served locally, so the API and the OpenAPI
+document work offline.
 
 ## Debugging
 

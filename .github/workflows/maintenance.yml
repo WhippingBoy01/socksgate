@@ -1,0 +1,96 @@
+name: maintenance
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  vulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: govulncheck
+        id: scan
+        run: |
+          if go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./... > vuln.txt 2>&1; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            tail -80 vuln.txt
+          fi
+      - name: Open an issue
+        if: steps.scan.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="govulncheck found vulnerabilities"
+          if gh issue list --state open --search "$TITLE in:title" | grep -q .; then
+            echo "An open issue already exists."
+            exit 0
+          fi
+          {
+            echo "The scheduled govulncheck run failed on $(date -u +%F)."
+            echo
+            echo "Fix: bump the affected module or the Go patch release in go.mod, run"
+            echo '`go test ./...` and `govulncheck ./...`, then release a patch version.'
+            echo
+            echo '```'
+            tail -80 vuln.txt
+            echo '```'
+          } > body.md
+          gh issue create --title "$TITLE" --body-file body.md
+
+  go-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Compare with the latest Go patch release
+        id: check
+        run: |
+          CURRENT=$(awk '$1=="go"{print $2}' go.mod)
+          LATEST=$(curl -fsSL 'https://go.dev/dl/?mode=json' | python3 -c '
+          import json, re, sys
+          versions = [d["version"][2:] for d in json.load(sys.stdin) if d.get("stable")]
+          prefix = ".".join(sys.argv[1].split(".")[:2]) + "."
+          matching = [v for v in versions if v.startswith(prefix)]
+          print(max(matching, key=lambda v: [int(x) for x in v.split(".")]))
+          ' "$CURRENT")
+          echo "current=$CURRENT latest=$LATEST"
+          echo "outdated=$([ "$CURRENT" != "$LATEST" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+      - name: Open an issue
+        if: steps.check.outputs.outdated == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.check.outputs.current }}
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          TITLE="Go $LATEST is available"
+          if gh issue list --state open --search "$TITLE in:title" | grep -q .; then
+            echo "An open issue already exists."
+            exit 0
+          fi
+          {
+            echo "go.mod requires Go $CURRENT, but Go $LATEST is the latest patch release."
+            echo
+            echo "Patch releases contain security fixes for the standard library, so staying"
+            echo "on the newest one matters (govulncheck only sees fixed issues in a newer toolchain)."
+            echo
+            echo '```sh'
+            echo "go mod edit -go=$LATEST"
+            echo "go mod tidy && go test ./... && govulncheck ./..."
+            echo '```'
+            echo
+            echo "Also update AGENTS.md if it names the exact version."
+          } > body.md
+          gh issue create --title "$TITLE" --body-file body.md

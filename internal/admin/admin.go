@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -31,6 +32,12 @@ var docsHTML []byte
 //go:embed ui/documentation.html
 var documentationHTML []byte
 
+//go:embed ui/swagger/swagger-ui.css
+var swaggerCSS []byte
+
+//go:embed ui/swagger/swagger-ui-bundle.js
+var swaggerJS []byte
+
 //go:embed openapi.yaml
 var openAPISpec []byte
 
@@ -43,7 +50,7 @@ type Runtime interface {
 	Ready() bool
 	ConfigDocument() (ConfigDocument, error)
 	ValidateConfig(yaml []byte) error
-	UpdateConfig(yaml []byte, persist bool) (UpdateResult, error)
+	UpdateConfig(yaml []byte, persist bool, revision string) (UpdateResult, error)
 	TestUpstream(name string) error
 }
 
@@ -114,11 +121,19 @@ type EBPFStats struct {
 type ConfigDocument struct {
 	Path string `json:"path"`
 	YAML string `json:"yaml"`
+	// Revision identifies the document; send it back on update to detect
+	// concurrent changes.
+	Revision string `json:"revision"`
 }
+
+// ErrConfigConflict means the submitted document was based on an outdated
+// revision.
+var ErrConfigConflict = errors.New("configuration changed on the server; reload before saving")
 
 // UpdateResult reports what happened after a configuration change.
 type UpdateResult struct {
 	Saved           bool     `json:"saved"`
+	Revision        string   `json:"revision,omitempty"`
 	Applied         []string `json:"applied"`
 	RestartRequired []string `json:"restart_required"`
 }
@@ -195,10 +210,20 @@ func New(deps Deps) *Server {
 	s.mux.HandleFunc("/api/v1/config/validate", s.auth(s.handleValidateConfig))
 	s.mux.HandleFunc("/api/openapi.yaml", s.handleOpenAPI)
 	s.mux.HandleFunc("/api/docs", s.handleDocs)
+	s.mux.HandleFunc("/api/swagger/swagger-ui.css", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Write(swaggerCSS)
+	})
+	s.mux.HandleFunc("/api/swagger/swagger-ui-bundle.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Write(swaggerJS)
+	})
 	s.mux.HandleFunc("/docs", s.handleDocumentation)
 	s.mux.HandleFunc("/metrics", s.authRead(s.handleMetrics))
 	s.mux.HandleFunc("/", s.handleIndex)
-	s.handler = securityHeaders(s.mux)
+	s.handler = securityHeaders(newRateLimiter(50, 100).middleware(s.mux))
 	return s
 }
 
@@ -486,16 +511,21 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, doc)
 	case http.MethodPut:
 		var req struct {
-			YAML    string `json:"yaml"`
-			Persist bool   `json:"persist"`
+			YAML     string `json:"yaml"`
+			Persist  bool   `json:"persist"`
+			Revision string `json:"revision"`
 		}
 		if err := decodeJSON(w, r, &req); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		res, err := s.deps.Runtime.UpdateConfig([]byte(req.YAML), req.Persist)
+		res, err := s.deps.Runtime.UpdateConfig([]byte(req.YAML), req.Persist, req.Revision)
 		if err != nil {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			code := http.StatusBadRequest
+			if errors.Is(err, ErrConfigConflict) {
+				code = http.StatusConflict
+			}
+			writeJSONStatus(w, code, map[string]string{"error": err.Error()})
 			return
 		}
 		writeJSON(w, res)
@@ -535,7 +565,7 @@ func (s *Server) handleDocs(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'none'; script-src https://unpkg.com 'unsafe-inline'; style-src https://unpkg.com 'unsafe-inline'; img-src https://unpkg.com data:; font-src https://unpkg.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+		"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 	w.Write(docsHTML)
 }
 

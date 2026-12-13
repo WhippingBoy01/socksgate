@@ -30,7 +30,7 @@ import (
 )
 
 // version is overridden at release time with -X main.version=...
-var version = "0.11.0"
+var version = "0.12.0"
 
 func main() { os.Exit(run()) }
 
@@ -158,6 +158,7 @@ func run() int {
 		Live:          live,
 		AdminSettings: adminSettings,
 		WireGuard:     wgTunnels,
+		AdminListen:   cfg.Admin.Listen,
 	})
 	if err != nil {
 		logger.Error("initialise gateway", "error", err)

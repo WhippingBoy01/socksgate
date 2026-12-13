@@ -146,6 +146,9 @@ routing_fallback_group: default</code></pre>
 same host as socksgate, netfilter runs <em>after</em> TC ingress and the mark is not
 visible; mark on the sender or an upstream firewall (a Cisco FTD works).</div>
 
+<p><code>routing_fallback_group</code> names the group tried when a matched
+group has no usable upstream.</p>
+
 <h2 id="upstreams">Upstreams</h2>
 <table>
   <tr><th>Type</th><th>Fields</th><th>Transport</th></tr>
@@ -165,8 +168,11 @@ visible; mark on the sender or an upstream firewall (a Cisco FTD works).</div>
 </table>
 <p>Priority is scoped to the group: a group with one upstream uses it regardless of priority. Put traffic that should be pinned (e.g. <code>dr.dk</code>) in its own group, or set <code>override: true</code> on the routing rule to ignore priority tiers.</p>
 <h3>Choosing an upstream</h3>
-<p>The <code>balancing</code> section decides which healthy upstream a new
-connection uses. Routing groups and priority tiers are applied first, so
+<p>The <code>balancing</code> section (its <code>strategy</code> field, plus
+retries and session affinity) decides which healthy upstream a new
+connection uses. It was called <code>selection</code> before 0.7.0.
+<code>tls</code> is an <code>admin</code> setting: <code>auto</code> enables
+HTTPS on non-loopback listeners.</p> Routing groups and priority tiers are applied first, so
 balancing only sees the candidates of the selected group and lowest priority
 tier.</p>
 <table>
@@ -212,6 +218,20 @@ on shutdown – do not also manage them with wg-quick.</p>
     # peers[].preshared_key: "<base64>"    # optional
     # route: {table: 51820, rule_priority: 1000}  # auto-allocated by default
     # route: {enabled: false}             # disable the policy route</code></pre>
+<p>The tunnel <code>address</code> list needs at least one IPv4 address
+(<code>mtu</code> and <code>listen_port</code> default to 1420 and a kernel
+chosen port), and each entry under <code>peers</code> needs a
+<code>public_key</code>. <code>private_key</code> is the interface key.</p>
+<table>
+  <tr><th>Route field</th><th>Meaning</th></tr>
+  <tr><td><code>enabled</code></td><td>Install the policy route (default true).</td></tr>
+  <tr><td><code>table</code></td><td>Routing table for the default route.</td></tr>
+  <tr><td><code>rule_priority</code></td><td>Priority of the <code>oif</code> rule.</td></tr>
+</table>
+<code>route</code> values are allocated automatically (starting at
+51820/1000) unless set; each peer has an
+<code>endpoint</code>, optional <code>allowed_ips</code> and an optional
+<code>preshared_key</code>.</p>
 <p><code>allowed_ips</code> defaults to a full tunnel (<code>0.0.0.0/0</code>,
 <code>::/0</code>) and <code>persistent_keepalive</code> to 25 seconds (0 disables). The policy route
 is enabled by default: socksgate installs a default route in its own table plus an
@@ -310,7 +330,7 @@ page is reloaded.</p>
 read-only access to status, upstreams, flows, monitor and metrics.</p>
 <p>HTTPS is enabled automatically when listening on a non-loopback address.
 <code>admin.tls</code> (<code>auto</code>/<code>true</code>/<code>false</code>) overrides
-that; <code>admin.tls_cert</code> and <code>admin.tls_key</code> use an existing
+that; <code>tls_cert</code> and <code>tls_key</code> use an existing
 certificate. Without one, a self-signed certificate is generated in memory and
 browsers will warn.</p>
 <table>

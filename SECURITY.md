@@ -59,6 +59,10 @@ host or the configuration file.
   responses and restored when an unchanged placeholder is submitted.
 - A warning is logged when the configuration file is readable by other users;
   installed configurations are mode 0600.
+- Config updates are revision-checked (HTTP 409 on concurrent edits), and the
+  file from before the first API save is kept as `config.yaml.orig`.
+- Removing the admin token at runtime is refused while the API listens on a
+  non-loopback address.
 
 ### Supply chain
 

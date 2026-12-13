@@ -2,6 +2,9 @@ package gateway
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -50,6 +53,9 @@ type Options struct {
 	Live          *socks.LiveConfig
 	AdminSettings *admin.Settings
 	WireGuard     WireGuardManager
+	// AdminListen is the configured admin address, used to refuse removing
+	// the token on a network-exposed listener.
+	AdminListen string
 }
 
 // Runtime owns the live upstream pool and applies configuration updates.
@@ -71,6 +77,7 @@ type Runtime struct {
 	live          *socks.LiveConfig
 	adminSettings *admin.Settings
 	wireGuard     WireGuardManager
+	adminListen   string
 	relay         *icmprelay.Relay
 	relayCancel   context.CancelFunc
 	relayDone     chan struct{}
@@ -110,6 +117,7 @@ func New(ctx context.Context, opts Options) (*Runtime, error) {
 		live:          opts.Live,
 		adminSettings: opts.AdminSettings,
 		wireGuard:     opts.WireGuard,
+		adminListen:   opts.AdminListen,
 		started:       opts.Started,
 		version:       opts.Version,
 		iface:         opts.Interface,
@@ -255,17 +263,27 @@ func (r *Runtime) Status() admin.Status {
 }
 
 // ConfigDocument returns the current configuration as YAML with secrets
-// redacted.
+// redacted, plus a revision identifying that exact document.
 func (r *Runtime) ConfigDocument() (admin.ConfigDocument, error) {
 	r.mu.Lock()
 	cfg := r.cfg
 	r.mu.Unlock()
 
+	doc, err := configDocument(cfg)
+	if err != nil {
+		return admin.ConfigDocument{}, err
+	}
+	doc.Path = r.cfgPath
+	return doc, nil
+}
+
+func configDocument(cfg *config.Config) (admin.ConfigDocument, error) {
 	data, err := yaml.Marshal(redactConfig(cfg))
 	if err != nil {
 		return admin.ConfigDocument{}, err
 	}
-	return admin.ConfigDocument{Path: r.cfgPath, YAML: string(data)}, nil
+	sum := sha256.Sum256(data)
+	return admin.ConfigDocument{YAML: string(data), Revision: hex.EncodeToString(sum[:8])}, nil
 }
 
 // ValidateConfig parses and validates a configuration document.
@@ -276,9 +294,19 @@ func (r *Runtime) ValidateConfig(data []byte) error {
 
 // UpdateConfig validates data, restores redacted secrets, optionally writes it
 // to disk, then hot-applies the upstream-related sections.
-func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, error) {
+func (r *Runtime) UpdateConfig(data []byte, persist bool, revision string) (admin.UpdateResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	if revision != "" {
+		current, err := configDocument(r.cfg)
+		if err != nil {
+			return admin.UpdateResult{}, err
+		}
+		if revision != current.Revision {
+			return admin.UpdateResult{}, admin.ErrConfigConflict
+		}
+	}
 
 	newCfg, err := config.Load(data)
 	if err != nil {
@@ -335,6 +363,9 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 			r.live.SetIdleTimeout(newCfg.Relay.IdleTimeout.Std())
 		}
 		applied = append(applied, "relay.idle_timeout")
+	}
+	if newCfg.Admin.Token == "" && r.cfg.Admin.Token != "" && !loopbackAddr(r.adminListen) {
+		return admin.UpdateResult{}, fmt.Errorf("refusing to remove admin.token while the API listens on %s", r.adminListen)
 	}
 	if r.cfg.Admin.Token != newCfg.Admin.Token ||
 		r.cfg.Admin.ReadonlyToken != newCfg.Admin.ReadonlyToken ||
@@ -402,7 +433,11 @@ func (r *Runtime) UpdateConfig(data []byte, persist bool) (admin.UpdateResult, e
 	}
 	r.cfg = newCfg
 
-	return admin.UpdateResult{Saved: persist, Applied: applied, RestartRequired: restart}, nil
+	result := admin.UpdateResult{Saved: persist, Applied: applied, RestartRequired: restart}
+	if doc, err := configDocument(newCfg); err == nil {
+		result.Revision = doc.Revision
+	}
+	return result, nil
 }
 
 func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec, localIPs []net.IP, logger *slog.Logger) (*upstream.Pool, error) {
@@ -492,6 +527,22 @@ func buildPool(ctx context.Context, cfg *config.Config, listeners []listenerSpec
 
 // sameSlice treats nil and empty slices as equal (a YAML round trip can turn
 // one into the other).
+// loopbackAddr reports whether an admin listen address is local-only.
+func loopbackAddr(addr string) bool {
+	if addr == "" {
+		return true
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func sameSlice[T any](a, b []T) bool {
 	if len(a) == 0 && len(b) == 0 {
 		return true
@@ -642,6 +693,18 @@ func mergeSecrets(newCfg, oldCfg *config.Config) (*config.Config, error) {
 }
 
 func saveConfig(path string, cfg *config.Config) error {
+	// Keep the file as it was before the first API save, so a mistaken save
+	// can always be undone.
+	backup := path + ".orig"
+	if _, err := os.Stat(backup); errors.Is(err, os.ErrNotExist) {
+		// path is the operator-supplied configuration path, not untrusted input.
+		if data, err := os.ReadFile(path); err == nil { // #nosec G304 -- operator-supplied config path
+			if err := os.WriteFile(backup, data, 0o600); err != nil { // #nosec G703 -- fixed suffix on the config path
+				return fmt.Errorf("write config backup: %w", err)
+			}
+		}
+	}
+
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err

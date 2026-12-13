@@ -22,8 +22,13 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
   ebpf:
-    runs-on: ubuntu-latest
     needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        # TCX requires kernel >= 6.6, so 22.04 (5.15) is not usable.
+        os: [ubuntu-24.04, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -32,3 +37,5 @@ jobs:
           cache: true
       - name: eBPF data path (needs root)
         run: sudo -E env "PATH=$PATH" "HOME=$HOME" go test ./internal/redirect -run TestTCDataPath -v
+      - name: End-to-end transparent proxy (needs root)
+        run: sudo -E env "PATH=$PATH" "HOME=$HOME" go test ./internal/integration -v

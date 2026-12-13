@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: socksgate API
-  version: 0.11.0
+  version: 0.12.0
   description: |
     Control and monitoring API for the socksgate transparent SOCKS5 gateway.
 
@@ -177,6 +177,11 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorBody'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '409':
+          description: The submitted revision is outdated; reload first
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorBody'}
   /api/v1/config/validate:
     post:
       summary: Validate a configuration document without applying it
@@ -368,16 +373,19 @@ components:
       properties:
         path: {type: string}
         yaml: {type: string}
+        revision: {type: string, description: Send back on update to detect concurrent changes}
     ConfigUpdate:
       type: object
       required: [yaml]
       properties:
         yaml: {type: string, description: Full YAML configuration}
         persist: {type: boolean, default: false, description: Write the configuration back to disk}
+        revision: {type: string, description: Revision from GET; a mismatch is rejected with 409. Empty skips the check.}
     UpdateResult:
       type: object
       properties:
         saved: {type: boolean}
+        revision: {type: string, description: Revision of the applied document}
         applied:
           type: array
           items: {type: string}

@@ -27,6 +27,7 @@ type fakeRuntime struct {
 	validateErr error
 	gotYAML     []byte
 	gotPersist  bool
+	gotRevision string
 	testedName  string
 	testErr     error
 }
@@ -60,8 +61,9 @@ func (f *fakeRuntime) TestUpstream(name string) error {
 	f.testedName = name
 	return f.testErr
 }
-func (f *fakeRuntime) UpdateConfig(yaml []byte, persist bool) (UpdateResult, error) {
+func (f *fakeRuntime) UpdateConfig(yaml []byte, persist bool, revision string) (UpdateResult, error) {
 	f.gotYAML = yaml
+	f.gotRevision = revision
 	f.gotPersist = persist
 	return f.update, f.updateErr
 }
@@ -324,6 +326,18 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
+func TestSwaggerAssetsAreLocal(t *testing.T) {
+	h := New(Deps{Runtime: newFake()}).Handler()
+	for _, path := range []string{"/api/swagger/swagger-ui.css", "/api/swagger/swagger-ui-bundle.js"} {
+		if w := do(t, h, "GET", path, "", ""); w.Code != http.StatusOK || w.Body.Len() == 0 {
+			t.Fatalf("%s: %d (%d bytes)", path, w.Code, w.Body.Len())
+		}
+	}
+	if w := do(t, h, "GET", "/api/docs", "", ""); strings.Contains(w.Body.String(), "unpkg.com") {
+		t.Fatal("docs page still references unpkg.com")
+	}
+}
+
 func TestContentSecurityPolicy(t *testing.T) {
 	h := New(Deps{Runtime: newFake(), GUI: true}).Handler()
 
@@ -336,7 +350,7 @@ func TestContentSecurityPolicy(t *testing.T) {
 		t.Errorf("API CSP = %q", api)
 	}
 	docs := do(t, h, "GET", "/api/docs", "", "").Header().Get("Content-Security-Policy")
-	if !strings.Contains(docs, "unpkg.com") {
+	if !strings.Contains(docs, "script-src 'self'") {
 		t.Errorf("docs CSP = %q", docs)
 	}
 }
@@ -432,5 +446,19 @@ func TestLiveSettings(t *testing.T) {
 	}
 	if w := do(t, h, "GET", "/", "", "second"); strings.Contains(w.Body.String(), "<title>socksgate</title>") {
 		t.Fatal("GUI still served after it was disabled")
+	}
+}
+
+func TestConfigConflict(t *testing.T) {
+	rt := newFake()
+	rt.updateErr = ErrConfigConflict
+	h := New(Deps{Runtime: rt}).Handler()
+
+	w := do(t, h, "PUT", "/api/v1/config", `{"yaml":"x","revision":"old"}`, "")
+	if w.Code != http.StatusConflict {
+		t.Fatalf("code = %d, want 409", w.Code)
+	}
+	if rt.gotRevision != "old" {
+		t.Fatalf("revision = %q", rt.gotRevision)
 	}
 }
