@@ -787,8 +787,9 @@ Checklist:
 3. Run `make test` and `make test-ebpf` (or wait for CI).
 4. Commit `release: vX.Y.Z`, push and wait for CI to pass.
 5. `git tag -a vX.Y.Z -m "socksgate X.Y.Z" && git push origin vX.Y.Z` –
-   the release workflow builds linux/amd64+arm64 binaries, checksums, the
-   SBOM and the provenance attestation.
+   the release workflow builds linux/amd64+arm64 binaries and `.deb` packages,
+   publishes the multi-arch container image to GHCR, and attaches checksums,
+   the SBOM and the provenance attestation.
 
 ## License
 

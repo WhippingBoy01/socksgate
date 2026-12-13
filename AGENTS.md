@@ -23,6 +23,7 @@ make test-ebpf             # privileged eBPF tests (root; skips otherwise)
 sudo go test ./internal/wireguard -v   # needs root + kernel WireGuard
 go test ./internal/sniff -run '^$' -fuzz FuzzParse -fuzztime 60s
 make install-system        # install + create socksgate user + enable/restart service
+make deb                   # Debian package -> dist/socksgate_<version>_<arch>.deb
 go run ./cmd/socksgate -config config.yaml -check   # validate config
 ```
 Single test: `go test ./internal/upstream -run TestStickySelection -v`.
@@ -82,6 +83,14 @@ or on the test server.
   automatically when one fails.
 - `TestEverySettingIsDocumented` fails when a YAML field is missing from
   README.md or the in-app `/docs` page – update both when adding a setting.
+
+## Packaging
+- `make deb` wraps `make install DESTDIR=... PREFIX=/usr` with dpkg-deb; the
+  maintainer scripts live in `deploy/deb/`.
+- `Dockerfile` (scratch runtime), `docker-compose.yml` and
+  `deploy/k8s/socksgate.yaml` need host networking and the BPF/NET_ADMIN/
+  NET_RAW/PERFMON capabilities.
+- The release workflow publishes `.deb` files and the GHCR image on tags.
 
 ## Release
 SemVer, annotated `vX.Y.Z` tags. Patch = fixes, minor = features (may be

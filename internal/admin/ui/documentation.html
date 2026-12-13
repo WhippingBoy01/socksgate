@@ -325,11 +325,19 @@ it ends. Graphs keep the last 10 minutes in the browser and start over when the
 page is reloaded.</p>
 
 <h3>Packages and containers</h3>
-<p><code>make deb</code> builds a Debian package (binary, systemd unit and a
-conffile configuration). The container image needs host networking and the
-capabilities: <code>--cap-add BPF,NET_ADMIN,NET_RAW,PERFMON</code>; a Kubernetes
-DaemonSet is provided in <code>deploy/k8s/</code>. Flatpak and Snap cannot grant
-these privileges.</p>
+<pre><code>make deb
+sudo apt install ./dist/socksgate_&lt;version&gt;_amd64.deb
+
+docker run --rm --network host \
+  --cap-add BPF --cap-add NET_ADMIN --cap-add NET_RAW --cap-add PERFMON \
+  --ulimit memlock=-1 --ulimit nofile=1048576 \
+  -v /etc/socksgate:/etc/socksgate ghcr.io/whippingboy01/socksgate</code></pre>
+<p><code>/etc/socksgate/config.yaml</code> is a conffile: upgrades keep your
+credentials. If a configuration already exists, dpkg asks what to do; keep it
+with <code>dpkg --force-confold --configure socksgate</code>. The container
+needs host networking and the capabilities; a Kubernetes DaemonSet is provided
+in <code>deploy/k8s/</code>. Flatpak and Snap cannot grant these
+privileges.</p>
 
 <h2 id="api">API and web UI</h2>
 <p>Enable it with <code>admin.listen</code>. When <code>admin.token</code> is set, send
